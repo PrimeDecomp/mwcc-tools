@@ -416,7 +416,7 @@ fn snapshot(caller: &mut Caller<'_, State>, link: &mut Link, pos: u32, end: u32)
     for (value, handle) in &state.handles {
         match handle {
             Handle::Find { entries, next } => handles.push((*value, entries.clone(), *next)),
-            Handle::File { .. } | Handle::Memory { .. } => {
+            Handle::File { .. } | Handle::Memory { .. } | Handle::Disk { .. } => {
                 bail!("a file is open at the checkpoint (handle {value:#x})")
             }
         }

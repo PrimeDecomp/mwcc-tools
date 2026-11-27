@@ -1,6 +1,7 @@
-//! The disk as a run sees it. Each directory is listed once and each file read once. What the run creates, writes
-//! or deletes is kept here, and reaches the disk only when the module ends ([`Files::flush`]). Nothing else is
-//! expected to change the run's files while it runs, so what was read stays true until then.
+//! The disk as a run sees it. Each directory is listed once and each file read once, up to [`CACHE_BYTES`] of files
+//! (the files beyond that are read from the disk at each use). What the run creates, writes or deletes is kept here,
+//! and reaches the disk only when the module ends ([`Files::flush`]). Nothing else is expected to change the run's
+//! files while it runs, so what was read stays true until then.
 //!
 //! The linker opens each object seven times (the driver, its importer plugin and the link each look at it), and on
 //! Windows an open costs about 45 µs of the system's time: without this, opening files was most of a link's.
@@ -18,6 +19,11 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
+
+/// The bytes of files a run of its own files keeps in memory once read. A link with debugging information reads
+/// hundreds of megabytes of objects, which the module copies into its own memory: kept here too, they were a third
+/// of the link's memory. A build's shared files ([`SharedFiles`]) are all kept, for its other runs.
+const CACHE_BYTES: u64 = 128 << 20;
 
 const ERROR_DIR_NOT_EMPTY: u32 = 145;
 const ERROR_DIRECTORY: u32 = 267;
@@ -306,6 +312,12 @@ enum Data {
     Written(Vec<u8>),
 }
 
+/// A file opened to read: its bytes, or, for one the run does not keep in memory, the file and its size.
+pub(crate) enum Reading {
+    Memory(Arc<[u8]>),
+    Disk(fs::File, u64),
+}
+
 /// What the run knows of a path: what the disk has there, or what the run made of it.
 enum Node {
     /// A file. ON_DISK: the disk has one there; CHANGED: the run wrote it (DATA is what it wrote).
@@ -347,6 +359,8 @@ pub(crate) struct Files {
     resolved: HashMap<PathBuf, PathBuf>,
     /// The files shared with other runs, if any.
     shared: Option<Arc<SharedFiles>>,
+    /// The bytes read into the nodes from the disk, of the run's own files.
+    kept: u64,
 }
 
 impl Files {
@@ -489,6 +503,29 @@ impl Files {
         }
     }
 
+    /// The file at KEY opened to read: as [`Files::contents`] gives it, or the file itself when the run has not read
+    /// it and keeping it would pass [`CACHE_BYTES`] (`Err`: GetLastError's).
+    pub(crate) fn open_to_read(&mut self, key: &Key) -> Result<Reading, u32> {
+        self.open_within(key, CACHE_BYTES)
+    }
+
+    fn open_within(&mut self, key: &Key, limit: u64) -> Result<Reading, u32> {
+        if self.shared.is_none()
+            && let Some(Node::File {
+                path,
+                entry,
+                data: Data::Unread,
+                ..
+            }) = self.nodes.get(key)
+            && self.kept.saturating_add(entry.size) > limit
+        {
+            let file = fs::File::open(path).map_err(|e| io_error(&e))?;
+            let size = file.metadata().map_err(|e| io_error(&e))?.len();
+            return Ok(Reading::Disk(file, size));
+        }
+        self.contents(key).map(Reading::Memory)
+    }
+
     /// The file at KEY's data, read.
     fn loaded(&mut self, key: &Key) -> Result<&mut Data, u32> {
         let Some(Node::File { path, data, .. }) = self.nodes.get_mut(key) else {
@@ -499,7 +536,11 @@ impl Files {
                 Some(shared) => shared.contents(key, path),
                 None => fs::read(&*path).map(Arc::from),
             };
-            *data = Data::Read(bytes.map_err(|e| io_error(&e))?);
+            let bytes: Arc<[u8]> = bytes.map_err(|e| io_error(&e))?;
+            if self.shared.is_none() {
+                self.kept += bytes.len() as u64;
+            }
+            *data = Data::Read(bytes);
         }
         Ok(data)
     }
@@ -884,6 +925,29 @@ pub(crate) fn disposition(found: &Found, creation: u32) -> Result<bool, u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_beyond_the_limit_are_not_kept() {
+        let directory = directory("limit");
+        fs::write(directory.join("a.o"), "first").unwrap();
+        fs::write(directory.join("b.o"), "second").unwrap();
+        let mut files = Files::default();
+        let a = files.stat(&directory.join("a.o")).0;
+        let b = files.stat(&directory.join("b.o")).0;
+        assert!(matches!(files.open_within(&a, 8), Ok(Reading::Memory(_))));
+        for _ in 0..2 {
+            assert!(matches!(files.open_within(&b, 8), Ok(Reading::Disk(_, 6))));
+        }
+        // (one that is kept stays in memory)
+        assert!(matches!(files.open_within(&a, 0), Ok(Reading::Memory(_))));
+        // (a write reads it, and the run sees what it wrote from then on)
+        files.write(&b, 0, b"S").unwrap();
+        let Ok(Reading::Memory(bytes)) = files.open_within(&b, 8) else {
+            panic!("a written file is in memory");
+        };
+        assert_eq!(&*bytes, b"Second");
+        let _ = fs::remove_dir_all(&directory);
+    }
 
     fn directory(name: &str) -> PathBuf {
         let directory =
