@@ -81,18 +81,14 @@ pub struct Forced {
     pub spilled: Vec<u32>,
     pub exact: bool,
 }
+/// Colours in the replayed order with the claimers (the first node in that order to target each non-volatile
+/// register) in their places, ordered by that register, highest first: select claims from the highest register down
+/// in colouring order. The other nodes with a non-volatile target stay where they are: each takes its register, once
+/// claimed, as the lowest one its coloured neighbours leave free, and moved earlier, with fewer neighbours coloured,
+/// it can take a volatile one instead.
 pub fn force(problem: &Problem<'_>) -> Result<Forced> {
-    let claims =
-        |i: &u32| problem.targets.get(i).copied().unwrap_or(-1) >= floor(problem.class) as i32;
-    let mut ranked: Vec<_> = problem
-        .base
-        .replay
-        .order
-        .iter()
-        .copied()
-        .filter(claims)
-        .collect();
-    ranked.sort_by_key(|i| -problem.targets[i]);
+    let ranked = claimers(problem);
+    let claimers: BTreeSet<_> = ranked.iter().copied().collect();
     let mut ranked = ranked.into_iter();
     let order: Vec<_> = problem
         .base
@@ -100,7 +96,7 @@ pub fn force(problem: &Problem<'_>) -> Result<Forced> {
         .order
         .iter()
         .map(|i| {
-            if claims(i) {
+            if claimers.contains(i) {
                 ranked.next().unwrap()
             } else {
                 *i

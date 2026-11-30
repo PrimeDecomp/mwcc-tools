@@ -86,7 +86,9 @@ On a matched function, every derived target equals our register.
 ### `trace.force`
 
 Colours the graph as it is, with the nodes that claim each non-volatile target register reordered by that register,
-highest first.
+highest first. The claimer of a register is the first node in the colouring order whose target it is. The other
+nodes with that target stay where they are: they take the register, once claimed, as the lowest one their coloured
+neighbours leave free, and moved earlier, with fewer neighbours coloured, they can take a volatile one instead.
 
 * **EXACT** means the graph can give the target's colours and only the colouring order is wrong. Search the
   numbering (and the degrees, which decide the passes).

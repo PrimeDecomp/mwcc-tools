@@ -45,6 +45,24 @@ fn mixed_random_operations_match_cpython_across_twists() {
     }
 }
 
+/// Colourings traced from GC 1.3.2 (The Wind Waker), with the compiler's own colours as the targets, so force must be
+/// exact. Several nodes share a claimer's target: moving those too (into the claims' places) would colour some of
+/// them earlier, with fewer neighbours coloured, and give them a volatile register.
+#[test]
+fn force_is_exact_on_the_compilers_own_colours() {
+    for case in fixture("force.json").as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let round: Round = serde_json::from_value(case["round"].clone()).unwrap();
+        let targets: BTreeMap<u32, i32> = serde_json::from_value(case["targets"].clone()).unwrap();
+        let class = case["class"].as_str().unwrap();
+        let count = case["count"].as_u64().unwrap() as u32;
+        let problem = Problem::new(&round, class, Some(count), targets).unwrap();
+        assert!(problem.base.wrong.is_empty(), "replay {name}");
+        let forced = search::force(&problem).unwrap();
+        assert!(forced.exact, "force {name}: still wrong {:?}", forced.wrong);
+    }
+}
+
 #[test]
 fn seeded_search_force_and_tightening_match_python() {
     for case in fixture("search.json").as_array().unwrap() {
