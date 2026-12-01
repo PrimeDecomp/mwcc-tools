@@ -3,6 +3,7 @@
 use crate::{
     cache::{self, CompileCache},
     compilers,
+    inject::{self, Inject},
     ninja::{self, CompileRule},
     paths::display_path,
     process_tree,
@@ -341,6 +342,9 @@ pub struct CompileOptions<'a> {
     pub inline_max_size: Option<u32>,
     /// A traced compile, with these streams (in process only).
     pub trace: Option<&'a TraceOptions>,
+    /// What-if PCode edits (docs/oracle/inject.md), in process only and not with a trace. The compile is never
+    /// persistent, and the cache keeps it apart.
+    pub inject: Option<&'a Inject>,
     pub timeout: Duration,
     /// Polled while it runs: true stops it.
     pub cancel: &'a dyn Fn() -> bool,
@@ -399,6 +403,14 @@ pub fn compile_unit(
         .filter(|path| file_key(path) != source_key)
         .collect();
     unit.refuse_precompiled_overlay(overlay)?;
+    ensure!(
+        options.inject.is_none() || options.trace.is_none(),
+        "what-if edits and a trace cannot be combined in one compile of {}",
+        unit.name
+    );
+    if let Some(inject) = options.inject {
+        inject.check()?;
+    }
     let scratch = tempfile::Builder::new().prefix("mwcc-unit").tempdir()?;
     let output = scratch.path().join("unit.o");
     let output_text = display_path(&output);
@@ -406,12 +418,7 @@ pub fn compile_unit(
     let module = compilers::module_of_copy(options.oracle_root, &unit.compiler);
     let mut compiled = if let Some((_, module)) = module {
         let args = unit.arguments(&unit.source, &output_text, options.inline_max_size);
-        let mut environment: Vec<(String, String)> = std::env::vars()
-            .filter(|(key, _)| !TRACE_ENV.contains(&key.as_str()))
-            .collect();
-        if let Some(trace) = options.trace {
-            environment.extend(trace.environment());
-        }
+        let environment = compile_environment(std::env::vars(), options.trace, options.inject);
         let program = display_path(&std::path::absolute(&unit.compiler)?);
         // (the cache's key: the module, the arguments with the output's path left out, and everything else the
         // compile is given)
@@ -524,7 +531,7 @@ pub fn compile_unit(
         // (a persistent compile: the source's text up to its first difference from the reference, and the rest)
         let persistent = options
             .persist
-            .filter(|_| options.trace.is_none() && !unit.precompile)
+            .filter(|_| options.trace.is_none() && options.inject.is_none() && !unit.precompile)
             .and_then(|persist| {
                 let text = match overlay
                     .entries()
@@ -583,6 +590,12 @@ pub fn compile_unit(
         }
     } else {
         ensure!(
+            options.inject.is_none(),
+            "what-if edits need a module of the compiler of {} ({}): it runs as a process here",
+            unit.name,
+            unit.compiler.display()
+        );
+        ensure!(
             options.trace.is_none(),
             "a traced compile of {} in process needs a module of its compiler {}: oracle.trace and the other trace methods run its version's native oracle instead",
             unit.name,
@@ -628,6 +641,26 @@ pub fn compile_unit(
     Ok(compiled)
 }
 
+/// The environment of an in-process compile: AMBIENT without the trace and edit variables, then those TRACE and
+/// INJECT set.
+fn compile_environment(
+    ambient: impl IntoIterator<Item = (String, String)>,
+    trace: Option<&TraceOptions>,
+    inject: Option<&Inject>,
+) -> Vec<(String, String)> {
+    let mut environment: Vec<(String, String)> = ambient
+        .into_iter()
+        .filter(|(key, _)| !TRACE_ENV.contains(&key.as_str()))
+        .collect();
+    if let Some(trace) = trace {
+        environment.extend(trace.environment());
+    }
+    if let Some(inject) = inject {
+        environment.push((inject::ENV.into(), inject.to_string()));
+    }
+    environment
+}
+
 /// The unit's compiler run as a process (through sjiswrap where its edge runs it so), its console merged.
 fn run_process(
     unit: &Unit,
@@ -666,4 +699,69 @@ fn run_process(
         cancelled,
         ..Compiled::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pair(key: &str, value: &str) -> (String, String) {
+        (key.to_owned(), value.to_owned())
+    }
+
+    #[test]
+    fn an_ambient_edit_is_dropped_and_the_compiles_is_set() {
+        let ambient = vec![pair("PATH", "/bin"), pair(inject::ENV, "f raw list")];
+        let edits = "g raw copy 1 r3".parse().unwrap();
+        assert_eq!(
+            compile_environment(ambient.clone(), None, None),
+            [pair("PATH", "/bin")]
+        );
+        assert_eq!(
+            compile_environment(ambient, None, Some(&edits)),
+            [pair("PATH", "/bin"), pair(inject::ENV, "g raw copy 1 r3")]
+        );
+    }
+
+    #[test]
+    fn edits_need_a_module_and_no_trace() {
+        let root = tempfile::tempdir().unwrap();
+        let unit = Unit {
+            name: "a".into(),
+            source: "a.c".into(),
+            flags: vec![],
+            mw_version: None,
+            version: None,
+            compiler: root.path().join("mwcceppc.exe"),
+            sjiswrap: None,
+            precompile: false,
+            target_path: None,
+            base_path: root.path().join("a.o"),
+            directory: root.path().to_owned(),
+            metadata: Value::Null,
+        };
+        let edits = "f raw list".parse().unwrap();
+        let options = CompileOptions {
+            oracle_root: root.path(),
+            inline_max_size: None,
+            trace: None,
+            inject: Some(&edits),
+            timeout: Duration::from_secs(1),
+            cancel: &|| false,
+            cache: None,
+            persist: None,
+        };
+        let error = compile_unit(&unit, &Overlay::new(), &options).unwrap_err();
+        assert!(error.to_string().contains("need a module"), "{error:#}");
+        let trace = TraceOptions::default();
+        let options = CompileOptions {
+            trace: Some(&trace),
+            ..options
+        };
+        let error = compile_unit(&unit, &Overlay::new(), &options).unwrap_err();
+        assert!(
+            error.to_string().contains("cannot be combined"),
+            "{error:#}"
+        );
+    }
 }

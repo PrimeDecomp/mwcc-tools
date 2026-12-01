@@ -1,9 +1,16 @@
 //! A plan: the candidates to try (a space), how each is evaluated (stages), in what order (a strategy), and how far
 //! (a budget). Its candidates are rendered from the baseline's files before any is evaluated.
-use crate::variants;
-use anyhow::{Context, Result, bail};
+use crate::{
+    sweep::{self, OneOrMore, Sweep},
+    variants,
+};
+use anyhow::{Context, Result, bail, ensure};
+use mwcc_project::inject::{self, Edit, Inject, Instruction};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 
 /// The files of a candidate (a path relative to the project, and its text or `None`: absent).
 pub type Files = BTreeMap<String, Option<String>>;
@@ -71,6 +78,16 @@ pub enum Space {
         up_to: bool,
         sets: Vec<EditSet>,
     },
+    /// The baseline with each what-if PCode edit (docs/oracle/inject.md) of FUNCTION at STAGE: each of EDITS, and
+    /// each SWEEP makes of the baseline's instructions.
+    Inject {
+        function: String,
+        stage: inject::Stage,
+        #[serde(default)]
+        edits: Vec<OneOrMore>,
+        #[serde(default)]
+        sweep: Vec<Sweep>,
+    },
     /// The baseline with each `inline_max_size`.
     InlineMaxSize(Vec<u32>),
 }
@@ -100,6 +117,9 @@ pub struct Candidate {
     #[serde(default)]
     pub edits: Edits,
     pub inline_max_size: Option<u32>,
+    /// What-if PCode edits (docs/oracle/inject.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inject: Option<Inject>,
     /// A variant `trace.realize` suggested: the model edit it realizes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested: Option<String>,
@@ -146,6 +166,8 @@ pub struct Rendered {
     pub files: Files,
     pub inline_max_size: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub inject: Option<Inject>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub suggested: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -178,11 +200,24 @@ fn combinations(n: usize, k: usize) -> Vec<Vec<usize>> {
     }
 }
 
+/// The instructions of FUNCTION at STAGE in the baseline's compile (what `list` prints).
+pub type Lister<'a> = dyn Fn(&str, inject::Stage) -> Result<Vec<Instruction>> + 'a;
+
 impl Space {
-    /// The candidates of the space, as names, complete files, edits and flags (SOURCE: the unit's source).
-    pub fn candidates(&self, source: &str) -> Result<Vec<Candidate>> {
+    /// The candidates of the space, as names, complete files, edits and flags (SOURCE: the unit's source). LIST gives
+    /// the instructions a sweep of edits is made of; it is called only for one.
+    pub fn candidates(&self, source: &str, list: &Lister<'_>) -> Result<Vec<Candidate>> {
         Ok(match self {
-            Space::List(list) => list.clone(),
+            Space::List(list) => {
+                for candidate in list {
+                    if let Some(inject) = &candidate.inject {
+                        inject
+                            .check()
+                            .with_context(|| format!("candidate {:?}", candidate.name))?;
+                    }
+                }
+                list.clone()
+            }
             Space::Variants { file, text, path } => {
                 let text = match (text, path) {
                     (Some(text), None) => text.clone(),
@@ -241,6 +276,41 @@ impl Space {
                 }
                 out
             }
+            Space::Inject {
+                function,
+                stage,
+                edits,
+                sweep,
+            } => {
+                inject::check_function(function).context("inject")?;
+                ensure!(
+                    !edits.is_empty() || !sweep.is_empty(),
+                    "inject: give `edits`, `sweep`, or both"
+                );
+                let mut all: Vec<Vec<Edit>> = edits.iter().map(OneOrMore::edits).collect();
+                if !sweep.is_empty() {
+                    let swept = sweep::sweep(&list(function, *stage)?, sweep);
+                    all.extend(swept.into_iter().map(|edit| vec![edit]));
+                }
+                let mut seen = BTreeSet::new();
+                all.retain(|edits| seen.insert(edits.clone()));
+                all.into_iter()
+                    .map(|edits| {
+                        let name = inject::join(&edits);
+                        let inject = Inject {
+                            function: function.clone(),
+                            stage: *stage,
+                            edits,
+                        };
+                        inject.check().context("inject")?;
+                        Ok(Candidate {
+                            name,
+                            inject: Some(inject),
+                            ..Candidate::default()
+                        })
+                    })
+                    .collect::<Result<_>>()?
+            }
             Space::InlineMaxSize(sizes) => sizes
                 .iter()
                 .map(|&size| Candidate {
@@ -286,6 +356,7 @@ impl Candidate {
             name: self.name.clone(),
             files,
             inline_max_size: self.inline_max_size,
+            inject: self.inject.clone(),
             suggested: self.suggested.clone(),
             error,
         }
@@ -295,6 +366,10 @@ impl Candidate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn no_listing(_: &str, _: inject::Stage) -> Result<Vec<Instruction>> {
+        bail!("no listing")
+    }
 
     fn set(name: &str, old: &str, new: &str) -> EditSet {
         EditSet {
@@ -310,7 +385,7 @@ mod tests {
             vec![set("b1", "x", "y")],
         ]);
         let names: Vec<String> = axes
-            .candidates("a.c")
+            .candidates("a.c", &no_listing)
             .unwrap()
             .into_iter()
             .map(|c| c.name)
@@ -323,7 +398,7 @@ mod tests {
             sets: sets.clone(),
         };
         let names: Vec<String> = pairs
-            .candidates("a.c")
+            .candidates("a.c", &no_listing)
             .unwrap()
             .into_iter()
             .map(|c| c.name)
@@ -334,13 +409,13 @@ mod tests {
             up_to: true,
             sets,
         };
-        assert_eq!(all.candidates("a.c").unwrap().len(), 6);
+        assert_eq!(all.candidates("a.c", &no_listing).unwrap().len(), 6);
         let variants = Space::Variants {
             file: None,
             text: Some("### v\n@@@ old\n1\n@@@ new\n2\n".into()),
             path: None,
         };
-        let found = variants.candidates("a.c").unwrap();
+        let found = variants.candidates("a.c", &no_listing).unwrap();
         assert_eq!(found[0].edits["a.c"], [("1".to_owned(), "2".to_owned())]);
     }
 
@@ -378,5 +453,128 @@ mod tests {
                 .unwrap()
                 .contains("not one of the plan's files")
         );
+    }
+
+    #[test]
+    fn edits_are_candidates_named_by_the_edit() {
+        let space: Space = serde_json::from_str(
+            r#"{"inject": {"function": "f", "stage": "raw", "edits": ["copy 12 r33", ["move 4 before 2", "copy 1 r3"], " copy 12 r33", ["copy 12 r33"]]}}"#,
+        )
+        .unwrap();
+        let found = space.candidates("a.c", &no_listing).unwrap();
+        let named: Vec<(&str, String)> = found
+            .iter()
+            .map(|c| (c.name.as_str(), c.inject.as_ref().unwrap().to_string()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("copy 12 r33", "f raw copy 12 r33".to_owned()),
+                (
+                    "move 4 before 2; copy 1 r3",
+                    "f raw move 4 before 2; copy 1 r3".to_owned()
+                ),
+            ]
+        );
+        assert_eq!(found[0].render(&Files::new()).inject, found[0].inject);
+        // (the plan as written is the plan as serialized)
+        let json = serde_json::to_value(&space).unwrap();
+        assert_eq!(json["inject"]["stage"], "raw");
+        assert_eq!(json["inject"]["sweep"], serde_json::json!([]));
+        assert_eq!(
+            json["inject"]["edits"][1],
+            serde_json::json!(["move 4 before 2", "copy 1 r3"])
+        );
+        // (as a candidate of a list)
+        let candidate: Candidate = serde_json::from_str(
+            r#"{"name": "c", "inject": {"function": "f", "stage": "raw", "edits": ["copy 12 r33"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(candidate.inject, found[0].inject);
+    }
+
+    #[test]
+    fn a_sweep_is_made_of_the_baselines_listing() {
+        let listing = |function: &str, stage: inject::Stage| {
+            assert_eq!((function, stage), ("f", inject::Stage::Precolor));
+            inject::parse_list(
+                "inject.i 0 block=0 op=ADD args=r33W,r3R,r4R flags=0
+inject.i 1 block=0 op=BLR args= flags=0
+",
+            )
+        };
+        let space: Space = serde_json::from_str(
+            r#"{"inject": {"function": "f", "stage": "precolor", "edits": ["copy 0 r3"], "sweep": ["copy", "dest"]}}"#,
+        )
+        .unwrap();
+        let names: Vec<String> = space
+            .candidates("a.c", &listing)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        // (an edit given and swept is one candidate)
+        assert_eq!(names, ["copy 0 r3", "copy 0 r4", "dest 0"]);
+        let failing = space.candidates("a.c", &no_listing);
+        assert!(failing.unwrap_err().to_string().contains("no listing"));
+    }
+
+    #[test]
+    fn an_edit_space_that_is_not_one_is_refused() {
+        for (json, reason) in [
+            (r#"{"function": "f", "stage": "raw"}"#, "give `edits`"),
+            (
+                r#"{"function": "f g", "stage": "raw", "edits": ["list"]}"#,
+                "without spaces",
+            ),
+            (
+                r#"{"function": "", "stage": "raw", "edits": ["list"]}"#,
+                "without spaces",
+            ),
+            (
+                r#"{"function": "f", "stage": "raw", "edits": [[]]}"#,
+                "no edits",
+            ),
+        ] {
+            let space: Space = serde_json::from_str(&format!(r#"{{"inject": {json}}}"#)).unwrap();
+            let error = space.candidates("a.c", &no_listing).unwrap_err();
+            assert!(format!("{error:#}").contains(reason), "{json}: {error:#}");
+        }
+        for (json, reason) in [
+            (
+                r#"{"function": "f", "stage": "raw", "sweep": ["all"]}"#,
+                "unknown variant `all`",
+            ),
+            (
+                r#"{"function": "f", "stage": "late", "edits": ["list"]}"#,
+                "unknown variant `late`",
+            ),
+            (
+                r#"{"function": "f", "stage": "raw", "edits": ["lists"]}"#,
+                "not an edit: lists",
+            ),
+            (
+                r#"{"function": "f", "stage": "raw", "edits": [["list", "lists"]]}"#,
+                "not an edit: lists",
+            ),
+            (
+                r#"{"function": "f", "stage": "raw", "edits": ["list; list"]}"#,
+                "not an edit: list; list",
+            ),
+        ] {
+            let error =
+                serde_json::from_str::<Space>(&format!(r#"{{"inject": {json}}}"#)).unwrap_err();
+            assert!(error.to_string().contains(reason), "{json}: {error}");
+        }
+        let bad = Space::List(vec![Candidate {
+            name: "c".into(),
+            inject: Some(Inject {
+                function: "f".into(),
+                stage: inject::Stage::Raw,
+                edits: vec![],
+            }),
+            ..Candidate::default()
+        }]);
+        assert!(bad.candidates("a.c", &no_listing).is_err());
     }
 }

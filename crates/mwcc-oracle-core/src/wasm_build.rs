@@ -46,6 +46,7 @@ const PLATFORM: &[(&str, &str)] = &[
     ("wasm/src/start.c", LIBRARY),
     ("wasm/src/sjlj.c", "src/driver/CLMain.c"),
     ("wasm/src/platform.c", "src/driver/CLPlugins.c"),
+    ("wasm/src/pcode_edit.c", "src/backend/CodeGen.c"),
     ("wasm/src/new.cpp", "src/driver/CLDropinCallbacks_V10.cpp"),
 ];
 const LIBRARY: &str = "src/driver/CLIO.c";

@@ -1889,6 +1889,7 @@ void CodeGen_Generator(
 
     StackFrame_has_vectors = set_vr_reg_flags();
 
+    ORACLE_EDIT(func, "raw");
     if (copts.optimizationlevel > 0 && !disable_optimizer) {
         globallyoptimizepcode(func);
     } else {
@@ -1909,6 +1910,7 @@ void CodeGen_Generator(
         if (copts.debuglisting) {
             pclistblocks_start_scheduler(CMangler_GetLinkName(func)->name, "BEFORE SCHEDULING");
         }
+        ORACLE_EDIT(func, "presched");
         ORACLE_PROBE(OracleProbe_Presched(func));
         scheduleinstructions(FALSE);
         if (copts.debuglisting) {
@@ -1939,6 +1941,7 @@ void CodeGen_Generator(
         eliminatedeadpcode(func, TRUE);
     }
 #endif
+    ORACLE_EDIT(func, "precolor");
     colorinstructions(func);
 #if VERSION == VERSION_WII_1_0RC1
     if (copts.optimizationlevel > 0) {

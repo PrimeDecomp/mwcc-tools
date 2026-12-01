@@ -316,7 +316,7 @@ mod in_process {
         pub fn new(checkout: Option<PathBuf>) -> Self {
             Self {
                 checkout,
-                environment: std::env::vars().collect(),
+                environment: run_cli::environment(None),
                 loaded: Mutex::new(HashSet::new()),
                 runs: AtomicUsize::new(0),
                 micros: AtomicU64::new(0),

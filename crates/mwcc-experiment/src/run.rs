@@ -6,11 +6,11 @@ use crate::{
     Timing, ms,
     plan::{Files, Plan, Rendered, ScoreStage, Stage},
 };
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use mwcc_compare::{FunctionScore, ScoreOptions, UnitScore, score::Target};
 use mwcc_project::{
-    CompileCache, CompileOptions, Compiled, Overlay, Persist, PersistPool, PoolStats, Unit,
-    compile_unit,
+    CompileCache, CompileOptions, Compiled, Inject, Overlay, Persist, PersistPool, PoolStats, Unit,
+    compile_unit, inject,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -81,6 +81,9 @@ pub struct Row {
     pub name: String,
     pub directory: PathBuf,
     pub status: Status,
+    /// The what-if PCode edits it compiled with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inject: Option<Inject>,
     /// A `trace.realize` variant: the model edit it realizes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested: Option<String>,
@@ -102,6 +105,9 @@ pub struct Row {
     pub pruned: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object_sha1: Option<String>,
+    /// Its edits left the object as the control's: the compiler undid them, or they changed nothing it keeps.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unchanged: bool,
     /// The compile cache answered its compile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cached: bool,
@@ -304,6 +310,9 @@ fn candidate_directory(
         .map(|(p, _)| p)
         .collect();
     let mut variant = json!({"name": candidate.name, "absent": absent, "inline_max_size": candidate.inline_max_size});
+    if let Some(inject) = &candidate.inject {
+        variant["inject"] = json!(inject);
+    }
     if let Some(original) = duplicate_of {
         variant["duplicate_of"] = json!(original);
     }
@@ -318,31 +327,84 @@ struct Evaluated {
     timing: Timing,
 }
 
-fn evaluate(
-    cx: &Context<'_>,
-    plan: &Plan,
-    files: &Files,
-    inline_max_size: Option<u32>,
-    rows: bool,
-    fresh: bool,
-    reference: Option<&[u8]>,
-) -> Result<Evaluated> {
+/// FILES as an overlay of the unit's project.
+fn overlay_of(unit: &Unit, files: &Files) -> Overlay {
     let mut overlay = Overlay::new();
     for (path, text) in files {
-        let at = project_path(cx.unit, path);
+        let at = project_path(unit, path);
         match text {
             Some(text) => overlay.insert(at, text.as_bytes()),
             None => overlay.insert_absent(at),
         }
     }
+    overlay
+}
+
+/// The instructions of FUNCTION at STAGE in the compile of FILES (what `list` prints).
+fn listing(
+    cx: &Context<'_>,
+    plan: &Plan,
+    files: &Files,
+    function: &str,
+    stage: inject::Stage,
+) -> Result<Vec<inject::Instruction>> {
+    let list = Inject {
+        function: function.to_owned(),
+        stage,
+        edits: vec![inject::Edit::List],
+    };
+    let compiled = compile_unit(
+        cx.unit,
+        &overlay_of(cx.unit, files),
+        &CompileOptions {
+            oracle_root: cx.oracle_root,
+            inline_max_size: None,
+            trace: None,
+            inject: Some(&list),
+            timeout: Duration::from_millis(plan.timeout_ms.unwrap_or(600_000)),
+            cancel: cx.cancel,
+            cache: cx.cache,
+            persist: None,
+        },
+    )?;
+    if compiled.cancelled {
+        bail!("cancelled");
+    }
+    ensure!(!compiled.timed_out, "the baseline's compile timed out");
+    let console = String::from_utf8_lossy(&compiled.console);
+    ensure!(
+        compiled.exit_code == 0 && compiled.object.is_some(),
+        "the baseline does not compile:\n{console}"
+    );
+    inject::parse_list(&console).with_context(|| format!("list {function} at {stage}"))
+}
+
+/// What one compile is given besides the unit: files, and the flags that differ from the unit's.
+#[derive(Clone, Copy)]
+struct Variant<'a> {
+    files: &'a Files,
+    inline_max_size: Option<u32>,
+    inject: Option<&'a Inject>,
+}
+
+fn evaluate(
+    cx: &Context<'_>,
+    plan: &Plan,
+    variant: Variant<'_>,
+    rows: bool,
+    fresh: bool,
+    reference: Option<&[u8]>,
+) -> Result<Evaluated> {
+    let overlay = overlay_of(cx.unit, variant.files);
     let mut timing = Timing::default();
     let compiled = compile_unit(
         cx.unit,
         &overlay,
         &CompileOptions {
             oracle_root: cx.oracle_root,
-            inline_max_size,
+            inline_max_size: variant.inline_max_size,
             trace: None,
+            inject: variant.inject,
             timeout: Duration::from_millis(plan.timeout_ms.unwrap_or(600_000)),
             cancel: cx.cancel,
             cache: cx.cache.filter(|_| !fresh),
@@ -459,7 +521,9 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
     let candidates: Vec<Rendered> = {
         let mut list: Vec<Rendered> = plan
             .space
-            .candidates(&source)?
+            .candidates(&source, &|function, stage| {
+                listing(cx, plan, &baseline, function, stage)
+            })?
             .iter()
             .map(|c| c.render(&baseline))
             .collect();
@@ -519,7 +583,7 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
         .collect();
     let done: BTreeSet<String> = written.keys().cloned().collect();
     // (each candidate with an earlier one's files and flags, and the earlier one's duplicates)
-    let mut first_of: BTreeMap<(&Files, Option<u32>), usize> = BTreeMap::new();
+    let mut first_of: BTreeMap<(&Files, Option<u32>, Option<&Inject>), usize> = BTreeMap::new();
     let mut duplicate_of: Vec<Option<usize>> = vec![None; candidates.len()];
     let mut duplicates: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (index, candidate) in candidates.iter().enumerate() {
@@ -527,7 +591,11 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
             continue;
         }
         let first = *first_of
-            .entry((&candidate.files, candidate.inline_max_size))
+            .entry((
+                &candidate.files,
+                candidate.inline_max_size,
+                candidate.inject.as_ref(),
+            ))
             .or_insert(index);
         if first != index {
             duplicate_of[index] = Some(first);
@@ -538,7 +606,18 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
     let score_hits_before = cx.target.map_or(0, |t| t.score_hits());
     // (the control: the baseline as it is)
     let mut control = Control::default();
-    let first = evaluate(cx, plan, &baseline, None, false, false, None)?;
+    let first = evaluate(
+        cx,
+        plan,
+        Variant {
+            files: &baseline,
+            inline_max_size: None,
+            inject: None,
+        },
+        false,
+        false,
+        None,
+    )?;
     // (what the candidates' sources are cut against: the control's)
     let reference: Option<Vec<u8>> = match baseline.get(&source) {
         _ if cx.pool.is_none() => None,
@@ -684,6 +763,7 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                 name: candidate.name.clone(),
                 directory: directory.clone(),
                 status: Status::Ok,
+                inject: candidate.inject.clone(),
                 suggested: candidate.suggested.clone(),
                 error: None,
                 duplicate_of: None,
@@ -692,6 +772,7 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                 fuzzy: None,
                 pruned: None,
                 object_sha1: None,
+                unchanged: false,
                 cached: false,
                 fast: false,
                 timing: Timing::default(),
@@ -703,8 +784,11 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                 match evaluate(
                     cx,
                     plan,
-                    &candidate.files,
-                    candidate.inline_max_size,
+                    Variant {
+                        files: &candidate.files,
+                        inline_max_size: candidate.inline_max_size,
+                        inject: candidate.inject.as_ref(),
+                    },
                     plan.diff,
                     false,
                     reference.as_deref(),
@@ -729,13 +813,29 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                         match &evaluated.compiled.object {
                             Some(object) if evaluated.compiled.exit_code == 0 => {
                                 row.object_sha1 = Some(sha1(object));
+                                // (the console says whether each edit was made, also when the cache answered)
+                                if let Some(inject) = &candidate.inject {
+                                    let console =
+                                        String::from_utf8_lossy(&evaluated.compiled.console);
+                                    if let Some(reason) = inject.verdict(&console) {
+                                        row.status = Status::EvaluationError;
+                                        row.error = Some(reason);
+                                    }
+                                    row.unchanged = row.status == Status::Ok
+                                        && first.compiled.object.as_deref()
+                                            == Some(object.as_slice());
+                                }
                                 if plan.keep_objects {
                                     fs::write(directory.join("object.o"), object)?;
                                 }
                             }
                             _ => row.status = Status::CompileError,
                         }
-                        if let Some(score) = &evaluated.score {
+                        if let Some(score) = evaluated
+                            .score
+                            .as_ref()
+                            .filter(|_| row.status != Status::EvaluationError)
+                        {
                             match symbol_scores(score, &plan.symbols) {
                                 Ok(scores) => {
                                     row.fuzzy = score.fuzzy;
@@ -796,7 +896,18 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
     }
     // (the control again: the same object, or the compiler is not deterministic here; not after a cancel)
     if !(cx.cancel)() {
-        let last = evaluate(cx, plan, &baseline, None, false, true, None)?;
+        let last = evaluate(
+            cx,
+            plan,
+            Variant {
+                files: &baseline,
+                inline_max_size: None,
+                inject: None,
+            },
+            false,
+            true,
+            None,
+        )?;
         timing.add(&last.timing);
         control.deterministic = match (&first.compiled.object, &last.compiled.object) {
             _ if last.compiled.cancelled || last.compiled.timed_out => None,

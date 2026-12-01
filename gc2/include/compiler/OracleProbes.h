@@ -163,6 +163,15 @@ void OracleTrace_Scope(int entering);
 #define ORACLE_SCOPE(entering)
 #endif
 
+#if defined(__wasm__) && VERSION != VERSION_WII_1_0RC1
+// What-if edits (MWCC_ORACLE_INJECT, wasm/src/pcode_edit.c) of FUNCTION's PCode at STAGE. Unlike the
+// probes, they change the compiled code, and apply whether or not the run traces.
+void OracleEdit(void* function, const char* stage);
+#define ORACLE_EDIT(function, stage) OracleEdit(function, stage)
+#else
+#define ORACLE_EDIT(function, stage)
+#endif
+
 #else
 
 #define ORACLE_PROBE(call)
@@ -171,6 +180,7 @@ void OracleTrace_Scope(int entering);
 #define ORACLE_TEMP(site, call) (call)
 #define ORACLE_TEMP_INLINED(context, call) (call)
 #define ORACLE_SCOPE(entering)
+#define ORACLE_EDIT(function, stage)
 
 #endif
 

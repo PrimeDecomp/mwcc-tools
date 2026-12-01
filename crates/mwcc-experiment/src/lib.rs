@@ -2,6 +2,7 @@
 //! and a budget; [`run::run`] runs it with its controls, writing `results.jsonl` as candidates finish.
 pub mod plan;
 pub mod run;
+pub mod sweep;
 pub mod variants;
 
 use serde::{Deserialize, Serialize};

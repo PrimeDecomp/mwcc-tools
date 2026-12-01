@@ -141,7 +141,7 @@ so far. The trace marks unmapped writes and unavailable category ranges explicit
 
 ## How it is built
 
-`crates/mwcc-oracle-core/src/wasm_build.rs` has the edges of the stock module: 190 gc2 sources, 6 of `wasm/src` and
+`crates/mwcc-oracle-core/src/wasm_build.rs` has the edges of the stock module: 190 gc2 sources, 7 of `wasm/src` and
 the 7 of `wasm/libc`.
 
 * Each source is compiled with the defines, include paths and `-align` (`-fpack-struct`) the build gives it, plus
@@ -151,7 +151,8 @@ the 7 of `wasm/libc`.
   ([below](#the-c-library)).
 * `wasm/src` replaces the rest: `start.c` (the entry point `_start`); `sjlj.c` and `sjlj_tag.s` (`setjmp`/`longjmp`
   on WebAssembly's standard exceptions, `-wasm-use-legacy-eh=false`, which wasmtime runs); `x87.c` (below);
-  `new.cpp` (`operator new`); `platform.c` (the license calls, always granted).
+  `new.cpp` (`operator new`); `platform.c` (the license calls, always granted); `pcode_edit.c` (the oracle's
+  [what-if edits](oracle/inject.md); empty in the stock module).
 * `wasm/include` has the C headers clang lacks (`stdarg.h`, `setjmp.h`), and Windows headers made from gc2's
   `include/compiler/win32.h` plus `win32_extra.h`; no SDK header is used. `wasm/include-case` has the other
   spellings the sources use (`windef.h`, `Windows.h`, ...), for case-sensitive file systems.
@@ -502,10 +503,11 @@ changes), and runs each compile on a thread of its own.
 
 ## A project's build: `mwcc-tools run`
 
-`mwcc-tools run [sjiswrap.exe] EXE ARGS...` is a wrapper in wibo's place, for a dtk-template project's
+`mwcc-tools run [--inject EDITS] [sjiswrap.exe] EXE ARGS...` is a wrapper in wibo's place, for a dtk-template project's
 `configure.py --wrapper`, which puts it before every compiler and linker command. A copy of `mwcc-tools` named
 `mwcc-run` is the same command in one path (dtk-template writes the configure arguments back into `build.ninja`
-unquoted, so a wrapper with arguments breaks when ninja runs configure again).
+unquoted, so a wrapper with arguments breaks when ninja runs configure again). `--inject` makes
+[what-if edits](oracle/inject.md).
 
 ```text
 copy target\release\mwcc-tools.exe target\release\mwcc-run.exe
