@@ -50,10 +50,42 @@ The spaces:
 - `{"combinations": {"k": K, "up_to": BOOL, "sets": [SET, ...]}}`: every combination of K of the sets (with
   `up_to`, of 1 to K).
 - `{"inline_max_size": [N, ...]}`: the baseline with each `inline_max_size(N)` in place of the flags' last one.
+- `{"inject": {"function": F, "stage": S, "edits": [EDIT, ...], "sweep": [KIND, ...]}}`: the baseline with each
+  what-if PCode edit ([inject](inject.md)) of the function F (a link name) at the stage S (`raw`, `presched` or
+  `precolor`): each of `edits`, and each `sweep` makes of the baseline's instructions. One of the two is needed.
+  A candidate is named by its edit, which may be several `;`-separated ones.
+
+A candidate may also carry `inject` (in a `list`): the whole value of `MWCC_ORACLE_INJECT`, which combines with
+its files, edits and `inline_max_size`.
 
 Every candidate is rendered into complete files before any is evaluated: an edit whose old text does not occur
 exactly once, or a file outside `files`, makes that candidate a `compile_error` row with its reason, and the
 others run.
+
+## PCode edits
+
+A space of `inject` makes the what-if edits of [inject](inject.md) candidates, with the run's jobs, cache,
+scoring and rows. The edits are compiled in process (a unit whose compiler has no module cannot run them), never
+persistently, and the compile cache keeps each apart. A `sweep` is made from the baseline's instructions at the
+stage, which one compile of the baseline prints (`FUNCTION STAGE list`); a function that does not reach the stage,
+or a module without the edits, fails the run with the compiler's reason. The kinds:
+
+- `copy`: for each instruction that is not a branch or a call, `copy N rR` for each GPR it reads and does not also
+  write (but r1, r2 and r13, which no source copies);
+- `dest`: for each instruction that is not a call and whose first operand is a GPR it only writes, `dest N`.
+
+A candidate whose compile says `inject.error`, or does not say `inject.applied` for each of its edits, is an
+`evaluation_error` row with that message. An edit that applied can still be undone by the optimizer or the
+allocator: its row says `unchanged`. Edits that gave the same object have the same `object_sha1`.
+
+```python
+rows = unit.experiment('build/experiments/copies-1', symbols=['Think__7CEntityFfR13CStateManager'],
+                       space={'inject': {'function': 'Think__7CEntityFfR13CStateManager', 'stage': 'raw',
+                                         'sweep': ['copy', 'dest']}})
+exact = [r['name'] for r in rows
+         if r['status'] == 'ok' and not r.get('unchanged')
+         and r['scores']['Think__7CEntityFfR13CStateManager']['exact_instructions']]
+```
 
 ## The variants format
 
@@ -93,7 +125,7 @@ Each candidate goes through the stages, cheapest first, and any can stop it:
 |---|---|
 | `manifest.json` | the plan, the unit, the declared files (and which were absent), the symbols, the compiler's argv |
 | `original/`, `baseline/` | the files as on disk, and the baseline's |
-| `NNNN/` | each candidate: its files, `variant.json`, `build.log`, and with `keep_objects` its object and `diff.json` |
+| `NNNN/` | each candidate: its files, `variant.json` (with its `inject`), `build.log`, and with `keep_objects` its object and `diff.json` |
 | `results.jsonl` | one row per finished candidate, flushed as it finishes |
 | `coverage.json` | the run's summary (below), written when it ends |
 | `evaluations.jsonl` | the Python package's `run_variants` with `evaluate`: each row as evaluated (python/README.md) |
@@ -101,7 +133,8 @@ Each candidate goes through the stages, cheapest first, and any can stop it:
 
 A row has the candidate's `name`, `directory`, `status` (`ok`, `compile_error`, `evaluation_error`), `suggested`, its `error`,
 the `scores` of the plan's symbols (each with `strict`: `exact`, or the strict level's first difference), `fuzzy`, `pruned`, `object_sha1`, `cached` (the compile cache answered it),
-`fast` (a persistent compiler compiled it), its `timing`, and `duplicate_of` when an earlier candidate has the same files and flag: such a row is that one's,
+`fast` (a persistent compiler compiled it), its `timing`, `inject` (the edits of a candidate that has them) and `unchanged`
+(true when such a candidate's object equals the control's), and `duplicate_of` when an earlier candidate has the same files, flag and `inject`: such a row is that one's,
 not evaluated again, and it does not count against `budget.compiles`.
 
 The **control** is the unmodified baseline, compiled first and compared with the build's object

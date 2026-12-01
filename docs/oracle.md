@@ -22,7 +22,7 @@ Python package `mwcc_tools`. [api.md](api.md) gives every parameter and result.
 | `inline.diff`, `inline.window`, `inline.calibrate` | Compare inline decisions, find the inline limit a target agrees with. | [TU tools](oracle/tu-tools.md) |
 | `tu.data_diff`, `tu.header_impact` | Compare data layout with the target; find what a header edit changes. | [TU tools](oracle/tu-tools.md) |
 | `provenance.compare` | Compare two captured allocation graphs. | [graph correspondence](oracle/graph-correspondence.md) |
-| `MWCC_ORACLE_INJECT` (an environment variable) | Edit PCode inside the compiler, to see which copy gives the target's registers. | [inject](oracle/inject.md) |
+| `MWCC_ORACLE_INJECT` (an environment variable) | Edit PCode inside the compiler, by hand or as `experiment.run` candidates, to see which copy gives the target's registers. | [inject](oracle/inject.md) |
 | `corpus` (a command) | Check oracle/stock equality over many inputs. | [below](#check-many-inputs) |
 
 The development tools have their own guides: [backend provenance](oracle/provenance.md) (with

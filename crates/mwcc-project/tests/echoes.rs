@@ -43,6 +43,7 @@ fn compile_cached(
             oracle_root: root,
             inline_max_size: None,
             trace: None,
+            inject: None,
             timeout: Duration::from_secs(300),
             cancel: &|| false,
             cache,

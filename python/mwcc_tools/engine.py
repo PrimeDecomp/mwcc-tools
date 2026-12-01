@@ -198,7 +198,9 @@ class Unit:
     def experiment(self, output, space, stages=None, strategy=None, budget=None, **plan):
         """Yield each finished candidate's row (as results.jsonl gets it) of a plan run in OUTPUT, a new directory
         (or one to resume): SPACE, e.g. {'variants': {'text': ...}}, {'list': [...]}, {'axes': [...]},
-        {'combinations': {...}} or {'inline_max_size': [...]}; STAGES (default compile then score), STRATEGY,
+        {'combinations': {...}}, {'inline_max_size': [...]} or {'inject': {'function': LINK_NAME, 'stage': 'raw',
+        'edits': ['copy 12 r33'], 'sweep': ['copy', 'dest']}} (what-if PCode edits: docs/oracle/inject.md; a
+        row's `unchanged` says the edit left the object as the control's); STAGES (default compile then score), STRATEGY,
         BUDGET and the plan's other fields (files, baseline, symbols, jobs, keep_objects, diff, timeout_ms).
         Stopping early cancels the run; the rows written stay. The summary is then `last_summary`."""
         plan = dict(plan, output=str(output), space=space)

@@ -215,6 +215,7 @@ pub(crate) fn compile_with(
             oracle_root: &session.oracle_root,
             inline_max_size: params.inline_max_size,
             trace: params.trace.as_ref(),
+            inject: None,
             timeout: crate::timeout(params.timeout_ms),
             cancel,
             cache: params

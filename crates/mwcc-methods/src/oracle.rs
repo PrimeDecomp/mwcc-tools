@@ -694,6 +694,7 @@ pub(crate) fn trace_unit(
                     oracle_root: root,
                     inline_max_size,
                     trace: Some(options),
+                    inject: None,
                     timeout,
                     cancel: call.cancel,
                     cache: None,

@@ -45,6 +45,10 @@ A sweep must check that each compile prints `inject.applied` for its edit, and n
 
 Compile once per edit and compare the function with the target's, ignoring relocated fields.
 
+* A sweep of an experiment (`"sweep": ["copy", "dest"]`) makes the edits from the function's `list`: `copy N rR` for
+  each GPR but r1, r2 and r13 an instruction (not a branch or a call) reads and does not write, and `dest N` for each instruction
+  (not a call) whose first operand is a GPR it only writes. Its rows say `unchanged` for an edit that left the
+  object as the control's, and `object_sha1` is the same for edits the compiler made equal.
 * Prefer `raw`. An exact edit at `precolor` or `presched` can be one that no source makes, because the optimizer folds it.
 * Several edits may be exact, since the allocator sees only the resulting graph. A hit says a copy there is
   sufficient. It does not say the original source had it.
@@ -60,4 +64,6 @@ The GC 2.7, 2.6 and 1.3.2 modules have it (`wasm/src/pcode_edit.c`). Build one w
 
 Set it for `mwcc-tools run` only, one compile at a time. The methods that compile a unit (`unit.compile`, experiments,
 traces) ignore it, so one left exported does not change what they compare with a target. `mwcc-tools run ninja` does
-not: it would build the edited function into the project's object. There is no `mwcc-tools` method for it yet.
+not: it would build the edited function into the project's object. To try many edits against a target, use the
+`inject` space of an experiment ([experiments](experiments.md#pcode-edits)): it gives the variable to each
+candidate's compile, checks the console as above, and scores each.
