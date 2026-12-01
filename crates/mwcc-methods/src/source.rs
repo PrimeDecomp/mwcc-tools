@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use std::{collections::BTreeMap, path::PathBuf};
 
+const DEFAULT_DEPTH_TWO_LIMIT: usize = 256;
+
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VariantsParams {
@@ -30,6 +32,9 @@ pub struct VariantsParams {
     pub variants_path: Option<PathBuf>,
     /// Generate standard source mutations from the unit's baseline, even without supplied variants.
     pub mutations: Option<mwcc_mutation::Spec>,
+    /// Maximum generated mutations to try. Defaults to 256 at depth 2 and unlimited at depth 1.
+    /// The limit does not include supplied variants.
+    pub mutation_limit: Option<usize>,
     /// Complete candidates: a source's text or file (`text`, `path`), or files by path (`files`).
     #[serde(default)]
     pub candidates: Vec<SourceCandidate>,
@@ -218,7 +223,10 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
                         .context("mutations need the unit's source in files")?,
                 )?,
             };
-            let (generated, coverage) = mutations::candidates(&source, text, spec, None)?;
+            let limit = params
+                .mutation_limit
+                .or((spec.depth == 2).then_some(DEFAULT_DEPTH_TWO_LIMIT));
+            let (generated, coverage) = mutations::candidates(&source, text, spec, limit)?;
             candidates.extend(generated);
             Ok(coverage)
         })

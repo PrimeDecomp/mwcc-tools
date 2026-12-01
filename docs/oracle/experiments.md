@@ -102,8 +102,9 @@ overloaded operators and call effects are outside the text analysis. Complex dec
 require an explicit supported spelling or be skipped. C++11 lambda syntax is outside the C++98 sweep.
 
 `summary.mutations` and `coverage.json` report `generated`, `skipped`, `tried`, `compiled` and `untried`, with
-counts and elapsed work per family. Pairs have their own bucket. `skipped` counts excluded source opportunities
-and overlapping pairs. A cache hit or deduplicated row counts as tried. `compiled` counts candidates that invoked
+counts and elapsed work per family. Pairs have their own bucket. `skipped` is the length of `skips`. A local can
+have several excluded use sites, each with its own entry. `overlapping_pairs` counts rejected pairs separately.
+A cache hit or deduplicated row counts as tried. `compiled` counts candidates that invoked
 the compiler, including compile errors. `work_ms` adds elapsed compile, score and other row work across workers.
 The compile budget selects a deterministic prefix of new, non-duplicate candidates, including cache hits. The
 candidate budget also limits which candidates are materialized. When resuming, coverage includes previously written
@@ -155,6 +156,11 @@ Set `mutations` to the same specification used in the experiment space. It can b
 given variants. The `mutations` result has the selected function, exact matches, improvements ordered by score
 gain, a count of the remaining results, and coverage and wall time. Use `keep` to retain every row and candidate's
 files. Given variants still report every changed function in `variants`.
+
+At depth 2, `source.variants` materializes and tries the first 256 generated mutations by default. Set
+`mutation_limit` to choose another limit at either depth. Depth 1 defaults to all singles. Supplied variants are
+evaluated independently of this limit. Coverage still counts all eligible mutations and reports those outside
+the limit in `untried`.
 
 Pass the exact candidate name as `apply` to write the selected source in its existing newline style.
 The method refuses when the file changed since the run started. Other runs use overlays.

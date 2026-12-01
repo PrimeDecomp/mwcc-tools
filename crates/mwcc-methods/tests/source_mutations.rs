@@ -122,6 +122,43 @@ fn a_reread_changes_colours_and_can_be_applied_by_name() {
     assert_eq!(exact[0]["percent"], 100.0);
     assert_eq!(exact[0]["mutation"][0]["may_change_meaning"], true);
     assert_eq!(fs::read(dir.join("a.cpp")).unwrap(), original.as_bytes());
+    let limited = one(
+        &session,
+        "source.variants",
+        json!({
+            "handle": handle, "mutation_limit": 1,
+            "mutations": {"function": "run", "families": ["reread"], "depth": 2, "alternate_spellings": true},
+            "candidates": [{"name": "manual control", "text": original}]
+        }),
+    );
+    let coverage = &limited["mutations"]["coverage"];
+    assert_eq!(coverage["generated"], 8);
+    assert_eq!(coverage["tried"], 1);
+    assert_eq!(coverage["untried"], 7);
+    assert_eq!(coverage["skipped"], 2);
+    assert_eq!(coverage["skips"].as_array().unwrap().len(), 2);
+    assert_eq!(coverage["overlapping_pairs"], 2);
+    assert_eq!(limited["variants"][0]["name"], "manual control");
+
+    let more_reads = SOURCE.replace(
+        "    return barrier",
+        &format!("{}    return barrier", "    one(item.k);\n".repeat(22)),
+    );
+    let capped = one(
+        &session,
+        "source.variants",
+        json!({
+            "handle": handle, "baseline": {"a.cpp": more_reads}, "jobs": 8,
+            "mutations": {"function": "run", "families": ["reread"], "depth": 2}
+        }),
+    );
+    let coverage = &capped["mutations"]["coverage"];
+    assert_eq!(coverage["generated"], 300);
+    assert_eq!(coverage["tried"], 256);
+    assert_eq!(coverage["untried"], 44);
+    assert_eq!(coverage["by_family"]["reread"]["tried"], 24);
+    assert_eq!(coverage["by_family"]["pairs"]["tried"], 232);
+
     let runner = Session::new(root, Some(dir.into()));
     let run = |budget: Value| {
         results(

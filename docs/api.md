@@ -322,6 +322,7 @@ Parameters:
 | `variants` | `string` | Variants in the `### name / @@@ old / @@@ new` format, as text or a file; they edit the unit's source. |
 | `variants_path` | `string` |  |
 | `mutations` | [`Spec`](#type-spec) | Generate standard source mutations from the unit's baseline, even without supplied variants. |
+| `mutation_limit` | `integer` | Maximum generated mutations to try. Defaults to 256 at depth 2 and unlimited at depth 1. The limit does not include supplied variants. |
 | `candidates` | `[`[`SourceCandidate`](#type-sourcecandidate)`]` | Complete candidates: a source's text or file (`text`, `path`), or files by path (`files`). |
 | `files` | `[string]` | The files candidates may change (default: the unit's source), and the baseline's in place of the disk's. |
 | `baseline` | `{string: string}` |  |
@@ -1355,9 +1356,9 @@ Result:
 | `compiled` | `integer` | **required**; Candidates that actually invoked a compiler, including compile errors. |
 | `untried` | `integer` | **required** |
 | `work_ms` | `number` | **required**; The sum of the candidates' elapsed milliseconds. |
-| `skipped` | `integer` | **required**; Rejected source opportunities and overlapping pairs. |
+| `skipped` | `integer` | **required**; Rejected source occurrences, equal to the length of `skips`. |
 | `skips` | `[`[`Skip`](#type-skip)`]` | **required** |
-| `overlapping_pairs` | `integer` | **required** |
+| `overlapping_pairs` | `integer` | **required**; Pairs excluded because their edits overlap. |
 | `by_family` | `{string:`[`Counts`](#type-counts)`}` | **required** |
 | `generation_ms` | `number` | **required** |
 

@@ -64,7 +64,8 @@ with Engine(project='/path/to/echoes') as engine:
   rows written stay. The summary is then `unit.last_summary`.
 - `unit.source_variants(variants=None, mutations=None, **options)`: score given variants and/or a function's
   standard mutations. The mutation group reports exact matches first, then improvements and a count of the other
-  results. Use `apply=name` to write the selected candidate.
+  results. Set `mutation_limit` to bound generated mutations, with a default of 256 at depth 2. Use `apply=name`
+  to write the selected candidate.
 - `unit.mutation_sweep(output, function, families=None, depth=1, **plan)`: generate and run source mutations
   with the experiment runner. Depth 2 adds non-overlapping pairs. Set `alternate_spellings=True` to try
   additional receiver spellings. Read counts in `unit.last_summary['mutations']`.

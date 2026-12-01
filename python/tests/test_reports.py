@@ -17,6 +17,7 @@ class Reports(unittest.TestCase):
             'mutations': {
                 'exact': [row('reread:5:x:arrow-col1', 100, True)],
                 'improved': [row('reuse:8:x:local-col7', 99.5, False)], 'remaining': 3,
+                'coverage': {'untried': 44},
             },
         })
         self.assertEqual(lines[1:], [
@@ -24,6 +25,7 @@ class Reports(unittest.TestCase):
             '    exact reread:5:x:arrow-col1  100.00% (may change meaning)',
             '    improved reuse:8:x:local-col7  99.50%',
             '    3 other results',
+            '    44 mutations untried',
         ])
 
     def test_try_variants(self):

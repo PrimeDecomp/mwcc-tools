@@ -21,9 +21,10 @@ pub struct Counts {
 pub struct Coverage {
     #[serde(flatten)]
     pub total: Counts,
-    /// Rejected source opportunities and overlapping pairs.
+    /// Rejected source occurrences, equal to the length of `skips`.
     pub skipped: usize,
     pub skips: Vec<Skip>,
+    /// Pairs excluded because their edits overlap.
     pub overlapping_pairs: usize,
     pub by_family: BTreeMap<String, Counts>,
     pub generation_ms: f64,
@@ -94,7 +95,7 @@ pub fn candidates(
         candidates,
         Coverage {
             total: counts(generated.generated),
-            skipped: generated.skipped.len() + generated.overlapping_pairs,
+            skipped: generated.skipped.len(),
             skips: generated.skipped,
             overlapping_pairs: generated.overlapping_pairs,
             by_family,

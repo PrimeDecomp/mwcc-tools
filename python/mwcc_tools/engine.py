@@ -196,7 +196,10 @@ class Unit:
         return self.engine.call_one('unit.score', **params)
 
     def source_variants(self, variants=None, mutations=None, **options):
-        """Score supplied variants and/or a standard mutation specification, with an optional named apply."""
+        """Score supplied variants and/or standard mutations, with an optional named apply.
+
+        mutation_limit bounds generated mutations only and defaults to 256 at depth 2.
+        """
         if variants is not None:
             options['variants'] = variants
         if mutations is not None:
