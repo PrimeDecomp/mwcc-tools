@@ -46,16 +46,16 @@ A sweep must check that each compile prints `inject.applied` for its edit, and n
 Compile once per edit and compare the function with the target's, ignoring relocated fields.
 
 * A sweep of an experiment (`"sweep": ["copy", "dest"]`) makes the edits from the function's `list`: `copy N rR` for
-  each GPR but r1, r2 and r13 an instruction (not a branch or a call) reads and does not write, and `dest N` for each instruction
-  (not a call) whose first operand is a GPR it only writes. Its rows say `unchanged` for an edit that left the
+  each GPR but r1, r2 and r13 an instruction (not a branch or a call) reads and does not write, and `dest N` for
+  each instruction (not a call) whose first operand is a GPR it only writes. Its rows say `unchanged` for an edit that left the
   object as the control's, and `object_sha1` is the same for edits the compiler made equal.
 * Prefer `raw`. An exact edit at `precolor` or `presched` can be one that no source makes, because the optimizer folds it.
 * Several edits may be exact, since the allocator sees only the resulting graph. A hit says a copy there is
   sufficient. It does not say the original source had it.
 * A hit on a string address is one a plain local makes: expression propagation never forwards string constants.
 
-In Echoes' `CSporbBase::UpdateGrabber` (1,741 instructions) a sweep found 50 exact single copies, one of them the
-address of a string argument. `const char* effect = "telegraph";` is that copy, and made the function exact.
+In Echoes' `CSporbBase::UpdateGrabber` (1,741 instructions) a `dest` sweep at `raw` found 50 exact edits of 856, two
+of them the addresses of string arguments, and a `copy` one found none. `const char* effect = "telegraph";` is one of the two, and made the function exact.
 
 ## Limits
 
