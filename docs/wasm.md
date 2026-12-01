@@ -55,7 +55,9 @@ the module of that (`rule wasm_opt`, `wasm_build::OPT_FLAGS`):
   (identical).
 
 CI builds GC 2.7's and 1.3.2's modules, with their linkers, and GC 1.2.5n's on Linux and publishes them with each
-release (`mwcc-wasm-GC_2_7-VERSION.zip`, `mwcc-wasm-GC_1_3_2-VERSION.zip`, `mwcc-wasm-GC_1_2_5n-VERSION.zip`). The
+release (`mwcc-wasm-GC_2_7-VERSION.zip`, `mwcc-wasm-GC_1_3_2-VERSION.zip`, `mwcc-wasm-GC_1_2_5n-VERSION.zip`). There
+it also links an object with each linker it built (`crates/mwcc-wasm/tests/linker.rs`, with `MWCC_TEST_LINKER` naming
+the linker, such as `LD_2_7`; without it the test skips the linkers not built). The
 comparison with the original compiler (the `corpus` commands above, on `tests/fixtures/oracle/sources`) is run
 locally.
 
