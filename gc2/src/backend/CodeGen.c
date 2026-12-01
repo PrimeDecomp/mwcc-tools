@@ -55,13 +55,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#if defined(ORACLE_PROBES) && defined(__wasm__)
-#include "OracleInject.h"
-#define ORACLE_INJECT(func, stage) oracle_inject(func, stage)
-#else
-#define ORACLE_INJECT(func, stage)
-#endif
-
 static Macro powcM;
 static Macro __powcM;
 static Macro ppc_cpu;
@@ -1896,7 +1889,7 @@ void CodeGen_Generator(
 
     StackFrame_has_vectors = set_vr_reg_flags();
 
-    ORACLE_INJECT(func, "raw");
+    ORACLE_EDIT(func, "raw");
     if (copts.optimizationlevel > 0 && !disable_optimizer) {
         globallyoptimizepcode(func);
     } else {
@@ -1917,7 +1910,7 @@ void CodeGen_Generator(
         if (copts.debuglisting) {
             pclistblocks_start_scheduler(CMangler_GetLinkName(func)->name, "BEFORE SCHEDULING");
         }
-        ORACLE_INJECT(func, "presched");
+        ORACLE_EDIT(func, "presched");
         ORACLE_PROBE(OracleProbe_Presched(func));
         scheduleinstructions(FALSE);
         if (copts.debuglisting) {
@@ -1948,7 +1941,7 @@ void CodeGen_Generator(
         eliminatedeadpcode(func, TRUE);
     }
 #endif
-    ORACLE_INJECT(func, "precolor");
+    ORACLE_EDIT(func, "precolor");
     colorinstructions(func);
 #if VERSION == VERSION_WII_1_0RC1
     if (copts.optimizationlevel > 0) {

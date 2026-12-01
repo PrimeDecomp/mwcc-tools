@@ -2,7 +2,7 @@
 
 Part of the [oracle documentation](../oracle.md).
 
-Edits one function's PCode inside GC/2.7, then lets the rest of the compiler run. Use it when the residual is a
+Edits one function's PCode inside the compiler, then lets the rest of it run. Use it when the residual is a
 register assignment and no source variant moves it: instead of guessing source, ask which added copy or moved
 instruction gives the target's code. Then look for source that makes that edit.
 
@@ -16,7 +16,7 @@ The value is `FUNCTION STAGE EDIT; EDIT...`. `FUNCTION` is the link name. `STAGE
 | Stage | When |
 | --- | --- |
 | `raw` | Before the global optimizer. A copy it can fold disappears, as one made by source would. |
-| `presched` | Before the first scheduling. |
+| `presched` | Before the first scheduling (only with the scheduling on). |
 | `precolor` | Before the register allocation. |
 
 Edits number instructions as `list` prints them at that stage, before any edit:
@@ -24,13 +24,22 @@ Edits number instructions as `list` prints them at that stage, before any edit:
 | Edit | Effect |
 | --- | --- |
 | `list` | Prints `inject.i INDEX block=B op=OP args=... flags=F` for each instruction. |
-| `copy N rR [before M]` | N reads rR through a new register, copied just before N (or M). |
-| `dest N [before M]` | N writes its GPR through a new register, copied just after N (or before M). |
-| `move N before M` | Moves N. |
-| `pass N rR\|fR S` | The call N also takes the argument register R, copied from S (-1: as it is). |
+| `copy N rR [before M]` | N reads rR through a new register, copied just before N (or M). Nothing between M and N may write rR. |
+| `dest N [before M]` | N writes its GPR through a new register, copied just after N (or before M). Nothing between N and M may use the GPR. |
+| `move N before M` | Moves N, past instructions it does not depend on. |
+| `pass N rR\|fR S` | The call N also takes the argument register R (r3 to r10, f1 to f8), copied from S (-1: as it is). |
 
-Edits stay within a block. An edit that does not apply prints `inject.error` and changes nothing, so a sweep must
-check for it.
+Edits stay within a block. `move` takes two memory accesses, one of them a write, to depend on each other, since what
+they alias is not known at every stage. It does not move a branch or a call.
+
+The compile prints to its standard output:
+
+* `inject.applied FUNCTION STAGE: EDIT` for each edit made. The optimizer or the allocator may still undo it, so the
+  object may be as without it.
+* `inject.error REASON` for an edit that does not apply, which changes nothing, a stage that does not exist, and a
+  function that does not reach the stage.
+
+A sweep must check that each compile prints `inject.applied` for its edit, and no `inject.error`.
 
 ## Reading a sweep
 
@@ -46,5 +55,9 @@ address of a string argument. `const char* effect = "telegraph";` is that copy, 
 
 ## Limits
 
-WebAssembly GC/2.7 module with `ORACLE_PROBES` only. Build it with `ninja build/GC_2_7/wasm/linked/mwcc.wasm`. There is no
-`mwcc-tools` method or test for it yet.
+The GC 2.7, 2.6 and 1.3.2 modules have it (`wasm/src/pcode_edit.c`). Build one with
+`ninja build/GC_2_7/wasm/mwcc.wasm` ([BUILDING.md](../../BUILDING.md#the-webassembly-modules)).
+
+Set it for `mwcc-tools run` only, one compile at a time. The methods that compile a unit (`unit.compile`, experiments,
+traces) ignore it, so one left exported does not change what they compare with a target. `mwcc-tools run ninja` does
+not: it would build the edited function into the project's object. There is no `mwcc-tools` method for it yet.
