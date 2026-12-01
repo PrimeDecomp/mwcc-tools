@@ -3,6 +3,7 @@
 use crate::{
     cache::{self, CompileCache},
     compilers,
+    inject::{self, Inject},
     ninja::{self, CompileRule},
     paths::display_path,
     process_tree,
@@ -341,9 +342,9 @@ pub struct CompileOptions<'a> {
     pub inline_max_size: Option<u32>,
     /// A traced compile, with these streams (in process only).
     pub trace: Option<&'a TraceOptions>,
-    /// What-if PCode edits: the whole value of `MWCC_ORACLE_INJECT` (docs/oracle/inject.md), in process only and
-    /// not with a trace. The compile is never persistent, and the cache keeps it apart.
-    pub inject: Option<&'a str>,
+    /// What-if PCode edits (docs/oracle/inject.md), in process only and not with a trace. The compile is never
+    /// persistent, and the cache keeps it apart.
+    pub inject: Option<&'a Inject>,
     pub timeout: Duration,
     /// Polled while it runs: true stops it.
     pub cancel: &'a dyn Fn() -> bool,
@@ -407,6 +408,9 @@ pub fn compile_unit(
         "what-if edits and a trace cannot be combined in one compile of {}",
         unit.name
     );
+    if let Some(inject) = options.inject {
+        inject.check()?;
+    }
     let scratch = tempfile::Builder::new().prefix("mwcc-unit").tempdir()?;
     let output = scratch.path().join("unit.o");
     let output_text = display_path(&output);
@@ -637,12 +641,12 @@ pub fn compile_unit(
     Ok(compiled)
 }
 
-/// The environment of an in-process compile: AMBIENT without the trace and edit variables, then the variables TRACE
-/// sets and the edits INJECT (`MWCC_ORACLE_INJECT`'s whole value) give.
+/// The environment of an in-process compile: AMBIENT without the trace and edit variables, then those TRACE and
+/// INJECT set.
 fn compile_environment(
     ambient: impl IntoIterator<Item = (String, String)>,
     trace: Option<&TraceOptions>,
-    inject: Option<&str>,
+    inject: Option<&Inject>,
 ) -> Vec<(String, String)> {
     let mut environment: Vec<(String, String)> = ambient
         .into_iter()
@@ -652,7 +656,7 @@ fn compile_environment(
         environment.extend(trace.environment());
     }
     if let Some(inject) = inject {
-        environment.push(("MWCC_ORACLE_INJECT".into(), inject.into()));
+        environment.push((inject::ENV.into(), inject.to_string()));
     }
     environment
 }
@@ -707,20 +711,15 @@ mod tests {
 
     #[test]
     fn an_ambient_edit_is_dropped_and_the_compiles_is_set() {
-        let ambient = vec![
-            pair("PATH", "/bin"),
-            pair("MWCC_ORACLE_INJECT", "f raw list"),
-        ];
+        let ambient = vec![pair("PATH", "/bin"), pair(inject::ENV, "f raw list")];
+        let edits = "g raw copy 1 r3".parse().unwrap();
         assert_eq!(
             compile_environment(ambient.clone(), None, None),
             [pair("PATH", "/bin")]
         );
         assert_eq!(
-            compile_environment(ambient, None, Some("g raw copy 1 r3")),
-            [
-                pair("PATH", "/bin"),
-                pair("MWCC_ORACLE_INJECT", "g raw copy 1 r3")
-            ]
+            compile_environment(ambient, None, Some(&edits)),
+            [pair("PATH", "/bin"), pair(inject::ENV, "g raw copy 1 r3")]
         );
     }
 
@@ -741,11 +740,12 @@ mod tests {
             directory: root.path().to_owned(),
             metadata: Value::Null,
         };
+        let edits = "f raw list".parse().unwrap();
         let options = CompileOptions {
             oracle_root: root.path(),
             inline_max_size: None,
             trace: None,
-            inject: Some("f raw list"),
+            inject: Some(&edits),
             timeout: Duration::from_secs(1),
             cancel: &|| false,
             cache: None,

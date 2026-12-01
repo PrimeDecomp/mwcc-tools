@@ -12,9 +12,13 @@
 //! `sjiswrap.exe` converts the UTF-8 sources and headers its compiler reads to Shift JIS. A compiler that runs in
 //! process after it gets them converted as sjiswrap converts them (mwcc-wasm's `Request::transcode_sjis`).
 //!
+//! `--inject "FUNCTION STAGE EDIT; EDIT..."` first gives the compiler what-if PCode edits (docs/oracle/inject.md). The
+//! variable its module reads them from is not passed on from this process's environment.
+//!
 //! `mwcc-tools run ninja ...` builds a project's build.ninja in place of ninja ([`crate::ninja_cli`]).
 use anyhow::{Context, Result, bail};
 use mwcc_oracle_core::runner;
+use mwcc_project::inject::{self, Inject};
 use std::{
     env,
     io::Write,
@@ -22,7 +26,8 @@ use std::{
     time::Instant,
 };
 
-const USAGE: &str = "mwcc-tools run [sjiswrap.exe] EXE ARGS...\nmwcc-run [sjiswrap.exe] EXE ARGS...\n\
+const USAGE: &str = "mwcc-tools run [--inject EDITS] [sjiswrap.exe] EXE ARGS...\n\
+mwcc-run [--inject EDITS] [sjiswrap.exe] EXE ARGS...\n\
 mwcc-tools run configure [-C DIR] [--configure COMMAND] [--versions A,B,...] [--default V] [-- ARGS...]
 mwcc-tools run ninja [-C DIR] [-f FILE] [-j N] [-k N] [-n] [-v] [-d explain] [--json FILE] [TARGETS...]\n\
 mwcc-tools run ninja [-C DIR] [-f FILE] -t commands [-s] [TARGETS...]\n\
@@ -33,6 +38,8 @@ MWCC_ORACLE_ROOT's config/<version>/config.json), or released (its module is the
 or MWCC_WASM_CACHE; not with MWCC_WASM_DOWNLOAD=0), runs in process; anything else runs as a process (off Windows \
 through MWCC_WIBO, else build/tools/wibo here, else the checkout's, else wibo on the path). MWCC_IN_PROCESS=0 runs \
 every executable, MWCC_IN_PROCESS_LINKER=0 the linkers. MWCC_RUN_TIMING=1 prints where the time went.\n\n\
+--inject gives a compiler that runs in process what-if PCode edits, \"FUNCTION STAGE EDIT; EDIT...\" \
+(docs/oracle/inject.md), and fails when it does not make them all.\n\n\
 `run ninja` builds the project's build.ninja in place of ninja, with ninja's options; configure the project \
 without --wrapper. A command whose program is such a compiler or linker (also behind mwcc-run, wibo or sjiswrap, \
 or first in `cmd /c A && B`) runs in process, up to -j at once; any other runs as a process. build.ninja is \
@@ -85,6 +92,28 @@ fn is_sjiswrap(path: &str) -> bool {
         .is_some_and(|stem| stem.eq_ignore_ascii_case("sjiswrap"))
 }
 
+/// The edits ARGS begin with (`--inject EDITS`), and the command after them.
+fn split_inject(args: &[String]) -> Result<(Option<Inject>, &[String])> {
+    if args.first().is_none_or(|a| a != "--inject") {
+        return Ok((None, args));
+    }
+    let edits = args.get(1).context("--inject needs its edits")?;
+    let command = &args[2..];
+    match command.first().map(String::as_str) {
+        None => bail!("--inject needs the compiler to run"),
+        Some(name @ ("ninja" | "configure")) => bail!("--inject is not for run {name}"),
+        Some(_) => Ok((Some(edits.parse()?), command)),
+    }
+}
+
+/// The environment a compiler runs with in process: ours, but what-if edits only of INJECT.
+pub(crate) fn environment(inject: Option<&Inject>) -> Vec<(String, String)> {
+    env::vars()
+        .filter(|(key, _)| key != inject::ENV)
+        .chain(inject.map(|i| (inject::ENV.to_owned(), i.to_string())))
+        .collect()
+}
+
 /// The exit code of the command ARGS.
 pub fn run(args: &[String]) -> Result<i32> {
     if args.is_empty() || matches!(args[0].as_str(), "--help" | "-h") {
@@ -96,6 +125,13 @@ pub fn run(args: &[String]) -> Result<i32> {
     }
     if args[0] == "ninja" {
         return crate::ninja_cli::run(&args[1..]);
+    }
+    let (inject, args) = split_inject(args)?;
+    if inject.is_none() && env::var_os(inject::ENV).is_some() {
+        eprintln!(
+            "mwcc-tools run: {} is ignored: give the edits with --inject",
+            inject::ENV
+        );
     }
     let began = Instant::now();
     let compiler = if is_sjiswrap(&args[0]) { 1 } else { 0 };
@@ -111,7 +147,7 @@ pub fn run(args: &[String]) -> Result<i32> {
         let loading = Instant::now();
         mwcc_oracle_core::in_process::preload(&module)?;
         let loaded = loading.elapsed();
-        let environment: Vec<(String, String)> = env::vars().collect();
+        let environment = environment(inject.as_ref());
         // (the compiler's command line as its process would get it: ours from its executable on, where sjiswrap does
         // not make it)
         let verbatim = if compiler == 0 {
@@ -147,6 +183,12 @@ pub fn run(args: &[String]) -> Result<i32> {
         std::io::stdout().write_all(&outcome.stdout)?;
         std::io::stdout().flush()?;
         std::io::stderr().write_all(&outcome.stderr)?;
+        let refused = inject
+            .filter(|_| outcome.exit_code == 0)
+            .and_then(|i| i.verdict(&String::from_utf8_lossy(&outcome.stdout)));
+        if let Some(reason) = &refused {
+            eprintln!("mwcc-tools run: the edits were not made: {reason}");
+        }
         if timing {
             eprintln!(
                 "mwcc-tools run: {} in process ({}): {:.1} ms, of which {:.1} ms loading the module",
@@ -156,7 +198,17 @@ pub fn run(args: &[String]) -> Result<i32> {
                 loaded.as_secs_f64() * 1e3
             );
         }
-        return Ok(outcome.exit_code);
+        return Ok(if refused.is_some() {
+            1
+        } else {
+            outcome.exit_code
+        });
+    }
+    if inject.is_some() {
+        bail!(
+            "--inject needs a compiler that runs in process: {} has no module here",
+            executable.display()
+        );
     }
     #[cfg(not(feature = "wasm"))]
     let _ = compiler_args;

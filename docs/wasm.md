@@ -498,10 +498,11 @@ changes), and runs each compile on a thread of its own.
 
 ## A project's build: `mwcc-tools run`
 
-`mwcc-tools run [sjiswrap.exe] EXE ARGS...` is a wrapper in wibo's place, for a dtk-template project's
+`mwcc-tools run [--inject EDITS] [sjiswrap.exe] EXE ARGS...` is a wrapper in wibo's place, for a dtk-template project's
 `configure.py --wrapper`, which puts it before every compiler and linker command. A copy of `mwcc-tools` named
 `mwcc-run` is the same command in one path (dtk-template writes the configure arguments back into `build.ninja`
-unquoted, so a wrapper with arguments breaks when ninja runs configure again).
+unquoted, so a wrapper with arguments breaks when ninja runs configure again). `--inject` makes
+[what-if edits](oracle/inject.md).
 
 ```text
 copy target\release\mwcc-tools.exe target\release\mwcc-run.exe

@@ -96,7 +96,7 @@ fn edits_are_candidates_with_their_own_verdicts() {
     let space = json!({"inject": {
         "function": "f",
         "stage": "precolor",
-        "edits": ["list", "copy 5000 r3", "list; list", "bogus"],
+        "edits": ["list", "copy 5000 r3", ["list", "list"]],
         "sweep": ["copy", "dest"],
     }});
     let output = work.path().join("run-1");
@@ -105,18 +105,16 @@ fn edits_are_candidates_with_their_own_verdicts() {
     // (a listing applies and changes nothing; an edit that does not apply says why)
     let list = by_name("list");
     assert_eq!(list.status, Status::Ok, "{:?}", list.error);
-    assert_eq!(list.inject.as_deref(), Some("f precolor list"));
+    assert_eq!(list.inject.as_ref().unwrap().to_string(), "f precolor list");
     assert!(list.unchanged);
     assert_eq!(by_name("list; list").status, Status::Ok);
-    for name in ["copy 5000 r3", "bogus"] {
-        let row = by_name(name);
-        assert_eq!(row.status, Status::EvaluationError, "{name}");
-        assert!(
-            row.error.as_deref().unwrap().starts_with("inject.error "),
-            "{:?}",
-            row.error
-        );
-    }
+    let row = by_name("copy 5000 r3");
+    assert_eq!(row.status, Status::EvaluationError);
+    assert!(
+        row.error.as_deref().unwrap().starts_with("inject.error "),
+        "{:?}",
+        row.error
+    );
     // (the sweep's edits: some change the object, and each row is for one edit)
     let swept: Vec<&Row> = rows
         .iter()
@@ -139,7 +137,10 @@ fn edits_are_candidates_with_their_own_verdicts() {
     let variant: Value =
         serde_json::from_str(&fs::read_to_string(list.directory.join("variant.json")).unwrap())
             .unwrap();
-    assert_eq!(variant["inject"], "f precolor list");
+    assert_eq!(
+        variant["inject"],
+        json!({"function": "f", "stage": "precolor", "edits": ["list"]})
+    );
     // (the manifest keeps the plan's space as given)
     let manifest: Value =
         serde_json::from_str(&fs::read_to_string(output.join("manifest.json")).unwrap()).unwrap();

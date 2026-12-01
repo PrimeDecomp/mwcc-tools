@@ -1,4 +1,4 @@
-# What-if instructions: `MWCC_ORACLE_INJECT` (prototype)
+# What-if instructions
 
 Part of the [oracle documentation](../oracle.md).
 
@@ -7,11 +7,14 @@ register assignment and no source variant moves it: instead of guessing source, 
 instruction gives the target's code. Then look for source that makes that edit.
 
 ```sh
-MWCC_ORACLE_INJECT="Think__7CEntityFfR13CStateManager raw list" mwcc-tools run mwcceppc.exe ... -c a.cpp -o a.o
-MWCC_ORACLE_INJECT="Think__7CEntityFfR13CStateManager raw copy 1200 r33" mwcc-tools run mwcceppc.exe ... -c a.cpp -o a.o
+mwcc-tools run --inject "Think__7CEntityFfR13CStateManager raw list" mwcceppc.exe ... -c a.cpp -o a.o
+mwcc-tools run --inject "Think__7CEntityFfR13CStateManager raw copy 1200 r33" mwcceppc.exe ... -c a.cpp -o a.o
 ```
 
-The value is `FUNCTION STAGE EDIT; EDIT...`. `FUNCTION` is the link name. `STAGE` is:
+To try many edits against a target, use the `inject` space of an experiment
+([experiments](experiments.md#pcode-edits)): it checks each compile's console as below, and scores it.
+
+The edits are `FUNCTION STAGE EDIT; EDIT...`. `FUNCTION` is the link name. `STAGE` is:
 
 | Stage | When |
 | --- | --- |
@@ -39,7 +42,8 @@ The compile prints to its standard output:
 * `inject.error REASON` for an edit that does not apply, which changes nothing, a stage that does not exist, and a
   function that does not reach the stage.
 
-A sweep must check that each compile prints `inject.applied` for its edit, and no `inject.error`.
+`run --inject` fails when the compile does not print `inject.applied` for each edit, or prints `inject.error`. The
+object is written all the same.
 
 ## Reading a sweep
 
@@ -62,8 +66,8 @@ of them the addresses of string arguments, and a `copy` one found none. `const c
 The GC 2.7, 2.6 and 1.3.2 modules have it (`wasm/src/pcode_edit.c`). Build one with
 `ninja build/GC_2_7/wasm/mwcc.wasm` ([BUILDING.md](../../BUILDING.md#the-webassembly-modules)).
 
-Set it for `mwcc-tools run` only, one compile at a time. The methods that compile a unit (`unit.compile`, experiments,
-traces) ignore it, so one left exported does not change what they compare with a target. `mwcc-tools run ninja` does
-not: it would build the edited function into the project's object. To try many edits against a target, use the
-`inject` space of an experiment ([experiments](experiments.md#pcode-edits)): it gives the variable to each
-candidate's compile, checks the console as above, and scores each.
+The edits need a compiler that runs in process. They cannot be combined with a trace.
+
+The module reads them from `MWCC_ORACLE_INJECT`, which only `run --inject` and an experiment's candidates set. One in
+the caller's environment is dropped: `mwcc-tools run` says so, and `run ninja` and the methods that compile a unit
+ignore it, so one left exported does not change an object.

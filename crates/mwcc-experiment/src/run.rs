@@ -3,14 +3,14 @@
 //! finishes, the control repeated at the end, and `coverage.json`. The project's files are never written: every
 //! compile reads its candidate's files through the overlay.
 use crate::{
-    Timing, inject, ms,
+    Timing, ms,
     plan::{Files, Plan, Rendered, ScoreStage, Stage},
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use mwcc_compare::{FunctionScore, ScoreOptions, UnitScore, score::Target};
 use mwcc_project::{
-    CompileCache, CompileOptions, Compiled, Overlay, Persist, PersistPool, PoolStats, Unit,
-    compile_unit,
+    CompileCache, CompileOptions, Compiled, Inject, Overlay, Persist, PersistPool, PoolStats, Unit,
+    compile_unit, inject,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -81,9 +81,9 @@ pub struct Row {
     pub name: String,
     pub directory: PathBuf,
     pub status: Status,
-    /// The what-if PCode edits it compiled with (`MWCC_ORACLE_INJECT`'s value).
+    /// The what-if PCode edits it compiled with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inject: Option<String>,
+    pub inject: Option<Inject>,
     /// A `trace.realize` variant: the model edit it realizes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested: Option<String>,
@@ -340,15 +340,19 @@ fn overlay_of(unit: &Unit, files: &Files) -> Overlay {
     overlay
 }
 
-/// The instructions of FUNCTION at STAGE in the compile of FILES (what `FUNCTION STAGE list` prints).
+/// The instructions of FUNCTION at STAGE in the compile of FILES (what `list` prints).
 fn listing(
     cx: &Context<'_>,
     plan: &Plan,
     files: &Files,
     function: &str,
-    stage: &str,
+    stage: inject::Stage,
 ) -> Result<Vec<inject::Instruction>> {
-    let spec = format!("{function} {stage} list");
+    let list = Inject {
+        function: function.to_owned(),
+        stage,
+        edits: vec![inject::Edit::List],
+    };
     let compiled = compile_unit(
         cx.unit,
         &overlay_of(cx.unit, files),
@@ -356,7 +360,7 @@ fn listing(
             oracle_root: cx.oracle_root,
             inline_max_size: None,
             trace: None,
-            inject: Some(&spec),
+            inject: Some(&list),
             timeout: Duration::from_millis(plan.timeout_ms.unwrap_or(600_000)),
             cancel: cx.cancel,
             cache: cx.cache,
@@ -380,7 +384,7 @@ fn listing(
 struct Variant<'a> {
     files: &'a Files,
     inline_max_size: Option<u32>,
-    inject: Option<&'a str>,
+    inject: Option<&'a Inject>,
 }
 
 fn evaluate(
@@ -579,7 +583,7 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
         .collect();
     let done: BTreeSet<String> = written.keys().cloned().collect();
     // (each candidate with an earlier one's files and flags, and the earlier one's duplicates)
-    let mut first_of: BTreeMap<(&Files, Option<u32>, Option<&str>), usize> = BTreeMap::new();
+    let mut first_of: BTreeMap<(&Files, Option<u32>, Option<&Inject>), usize> = BTreeMap::new();
     let mut duplicate_of: Vec<Option<usize>> = vec![None; candidates.len()];
     let mut duplicates: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (index, candidate) in candidates.iter().enumerate() {
@@ -590,7 +594,7 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
             .entry((
                 &candidate.files,
                 candidate.inline_max_size,
-                candidate.inject.as_deref(),
+                candidate.inject.as_ref(),
             ))
             .or_insert(index);
         if first != index {
@@ -783,7 +787,7 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                     Variant {
                         files: &candidate.files,
                         inline_max_size: candidate.inline_max_size,
-                        inject: candidate.inject.as_deref(),
+                        inject: candidate.inject.as_ref(),
                     },
                     plan.diff,
                     false,
@@ -810,11 +814,10 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                             Some(object) if evaluated.compiled.exit_code == 0 => {
                                 row.object_sha1 = Some(sha1(object));
                                 // (the console says whether each edit was made, also when the cache answered)
-                                if let Some(spec) = &candidate.inject {
+                                if let Some(inject) = &candidate.inject {
                                     let console =
                                         String::from_utf8_lossy(&evaluated.compiled.console);
-                                    let expected = inject::edit_count(spec).unwrap_or(1);
-                                    if let Some(reason) = inject::verdict(&console, expected) {
+                                    if let Some(reason) = inject.verdict(&console) {
                                         row.status = Status::EvaluationError;
                                         row.error = Some(reason);
                                     }

@@ -53,9 +53,10 @@ The spaces:
 - `{"inject": {"function": F, "stage": S, "edits": [EDIT, ...], "sweep": [KIND, ...]}}`: the baseline with each
   what-if PCode edit ([inject](inject.md)) of the function F (a link name) at the stage S (`raw`, `presched` or
   `precolor`): each of `edits`, and each `sweep` makes of the baseline's instructions. One of the two is needed.
-  A candidate is named by its edit, which may be several `;`-separated ones.
+  An item of `edits` is one candidate: an edit (`"copy 12 r33"`), or a list of edits made together. What is not an
+  edit fails the plan. A candidate is named by its edits.
 
-A candidate may also carry `inject` (in a `list`): the whole value of `MWCC_ORACLE_INJECT`, which combines with
+A candidate may also carry `inject` (in a `list`): `{"function": F, "stage": S, "edits": [EDIT, ...]}`, which combines with
 its files, edits and `inline_max_size`.
 
 Every candidate is rendered into complete files before any is evaluated: an edit whose old text does not occur
@@ -67,7 +68,7 @@ others run.
 A space of `inject` makes the what-if edits of [inject](inject.md) candidates, with the run's jobs, cache,
 scoring and rows. The edits are compiled in process (a unit whose compiler has no module cannot run them), never
 persistently, and the compile cache keeps each apart. A `sweep` is made from the baseline's instructions at the
-stage, which one compile of the baseline prints (`FUNCTION STAGE list`); a function that does not reach the stage,
+stage, which one compile of the baseline prints (`list`); a function that does not reach the stage,
 or a module without the edits, fails the run with the compiler's reason. The kinds:
 
 - `copy`: for each instruction that is not a branch or a call, `copy N rR` for each GPR it reads and does not also

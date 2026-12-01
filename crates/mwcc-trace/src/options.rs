@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The variables [`TraceOptions::environment`] sets: a traced compile's environment has none of them but its own. And
-/// the what-if edits' (docs/oracle/inject.md), which it never sets: no unit's compile or trace has them, so that one
+/// the what-if edits' (docs/oracle/inject.md), which it never sets: no unit's compile or trace has the caller's, so that one
 /// exported in the caller's environment does not change the code compared with a target.
 pub const TRACE_ENV: &[&str] = &[
     "MWCC_ORACLE_BACKEND",

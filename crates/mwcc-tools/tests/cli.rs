@@ -276,3 +276,95 @@ fn binary_comparison_cli_keeps_mismatch_exit_and_artifacts() {
     assert!(root.join("objdiff.json").is_file());
     assert!(!root.join("build/FIXTURE/ok").exists());
 }
+
+/// `mwcc-tools run ARGS` in DIRECTORY, with the modules of this checkout, and INJECT as its variable.
+fn run(
+    directory: &std::path::Path,
+    inject: Option<&str>,
+    args: &[&str],
+) -> (Option<i32>, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mwcc-tools"));
+    command
+        .env(
+            "MWCC_ORACLE_ROOT",
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        )
+        .env("MWCC_WASM_DOWNLOAD", "0")
+        .env_remove("MWCC_ORACLE_INJECT")
+        .current_dir(directory)
+        .arg("run")
+        .args(args);
+    if let Some(inject) = inject {
+        command.env("MWCC_ORACLE_INJECT", inject);
+    }
+    let output = command.output().unwrap();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn run_refuses_edits_it_cannot_give() {
+    let work = tempfile::tempdir().unwrap();
+    fs::write(work.path().join("other.exe"), "not a compiler").unwrap();
+    for (args, reason) in [
+        (&["--inject"][..], "needs its edits"),
+        (&["--inject", "f raw list"], "needs the compiler"),
+        (&["--inject", "f raw list", "ninja"], "not for run ninja"),
+        (
+            &["--inject", "f raw list", "configure"],
+            "not for run configure",
+        ),
+        (
+            &["--inject", "f raw lists", "other.exe"],
+            "not an edit: lists",
+        ),
+        (
+            &["--inject", "f raw list", "other.exe"],
+            "other.exe has no module",
+        ),
+    ] {
+        let (code, _, errors) = run(work.path(), None, args);
+        assert_ne!(code, Some(0), "{args:?}");
+        assert!(errors.contains(reason), "{args:?}: {errors}");
+    }
+}
+
+/// (skipped without this checkout's GC 2.7 module, which its compiler's path names)
+#[test]
+fn run_edits_only_what_its_option_says() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let compiler = root.join("build/GC_2_7/oracle/mwcceppc.exe");
+    if !root.join("build/GC_2_7/wasm/mwcc.wasm").is_file() {
+        eprintln!("(skipped: the GC 2.7 module is not built)");
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    fs::write(
+        work.path().join("a.c"),
+        "int f(int* a, int b) { a[0] = b + 1; return b; }\n",
+    )
+    .unwrap();
+    let compiler = compiler.to_str().unwrap();
+    let compile = [
+        compiler, "-proc", "gekko", "-O4,p", "-c", "a.c", "-o", "a.o",
+    ];
+    let with = |edits: &'static str| [&["--inject", edits], &compile[..]].concat();
+
+    let (code, out, errors) = run(work.path(), None, &with("f raw list"));
+    assert_eq!(code, Some(0), "{out}{errors}");
+    assert!(out.contains("inject.i 0 "), "{out}");
+    let (code, out, errors) = run(work.path(), None, &with("f raw copy 5000 r3"));
+    assert_eq!(code, Some(1));
+    assert!(out.contains("inject.error "), "{out}");
+    assert!(errors.contains("were not made"), "{errors}");
+    // (its option wins over the variable, which alone does nothing)
+    let (code, out, _) = run(work.path(), Some("f raw copy 5000 r3"), &with("f raw list"));
+    assert_eq!(code, Some(0), "{out}");
+    let (code, out, errors) = run(work.path(), Some("f raw list"), &compile);
+    assert_eq!(code, Some(0), "{out}{errors}");
+    assert!(!out.contains("inject."), "{out}");
+    assert!(errors.contains("is ignored"), "{errors}");
+}
