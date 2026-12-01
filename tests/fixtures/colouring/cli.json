@@ -169,7 +169,7 @@
       "spilled": [],
       "exact": false
     },
-    "text": "== across_calls: GPR, 5 registers wrong ==\n   the claiming nodes ordered by their target: %32 %33 %34 %38 %39\n   still wrong: %32, %33, %34, %38, %39: no order of the claims gives the target; the graph must change (its edges or nodes)\n"
+    "text": "== across_calls: GPR, 5 registers wrong ==\n   the claiming nodes ordered by their target: %32 %33 %34 %38 %39\n   still wrong: %32, %33, %34, %38, %39: neither forced order gives the target; another order may (search the numbering), or the graph must change (its edges or nodes)\n"
   },
   {
     "args": [
