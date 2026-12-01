@@ -83,6 +83,9 @@ A query for a zero guarded Normalize-pair count that still requires a reference 
 transition, rejected here). A zero Normalize count proves absence only on that guarded path; the required
 relocations stop unrelated functions from satisfying it vacuously.
 
+The [Prime Water case](source-search-prime-water.md#matched-source-query) uses an `instruction_patterns`
+query to find a two-arm clamp in a matched function.
+
 ## Fresh verification
 
 `verify` applies the same filters and objective and recompiles without cache reuse. It checks the snapshot before

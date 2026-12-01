@@ -1,5 +1,5 @@
 //! One evidence-aware evaluator for search, reduction and corpus predicates.
-use super::state;
+use super::{instruction_patterns, state};
 use crate::{
     allocation_category::Category,
     evidence::{Evaluation, EvaluationState, EvidenceGap, Reason},
@@ -44,6 +44,10 @@ pub enum CopyOutcome {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Objective {
+    /// Named checks of emitted PowerPC instruction windows.
+    InstructionPatterns {
+        checks: BTreeMap<String, Vec<instruction_patterns::Window>>,
+    },
     /// An explicit ordinal definition in the observed allocation input stream.
     /// This does not infer C++ initialization, dominance or execution order.
     ScalarizedArrayDefinition {
@@ -197,7 +201,7 @@ pub struct Input<'a> {
     pub source: &'a [u8],
     pub semantic_check: Option<Evaluation>,
 }
-fn false_result(detail: &str) -> Evaluation {
+pub(super) fn false_result(detail: &str) -> Evaluation {
     Evaluation {
         state: EvaluationState::Unsatisfied,
         reasons: vec![Reason {
@@ -209,7 +213,7 @@ fn false_result(detail: &str) -> Evaluation {
 fn gap(code: EvidenceGap, detail: &str) -> Evaluation {
     Evaluation::indeterminate(code, detail)
 }
-fn combine(values: impl IntoIterator<Item = Evaluation>) -> Evaluation {
+pub(super) fn combine(values: impl IntoIterator<Item = Evaluation>) -> Evaluation {
     let mut result = Evaluation::satisfied();
     for value in values {
         if value.state == EvaluationState::Unsatisfied
@@ -234,6 +238,9 @@ pub fn validate(c: &Contract) -> Result<()> {
             .all(|r| r.minimum > 0 && !r.symbol.is_empty()),
         "invalid relocation requirement"
     );
+    if let Objective::InstructionPatterns { checks } = &c.objective {
+        instruction_patterns::validate(checks)?;
+    }
     if let Objective::SymbolAddressPairs {
         symbol,
         minimum,
@@ -1582,6 +1589,20 @@ pub fn evaluate(
             let (changes, comparison_coverage) = delta(c, baseline, candidate);
             constraints.insert("observed_boundary_comparison".into(), comparison_coverage);
             let tested = (|| -> Result<(Evaluation, Value)> {
+                if let Objective::InstructionPatterns { checks } = &c.objective {
+                    let from = instruction_patterns::observe(
+                        &baseline.compilation.object,
+                        &c.selection.link,
+                        checks,
+                    );
+                    let to = instruction_patterns::observe(
+                        &candidate.compilation.object,
+                        &c.selection.link,
+                        checks,
+                    );
+                    let result = combine(to.values().map(|check| check.evaluation.clone()));
+                    return Ok((result, json!({"baseline":from,"candidate":to})));
+                }
                 if let Objective::ScalarizedArrayInitialization { value, .. }
                 | Objective::ScalarizedArrayDefinition { value, .. } = &c.objective
                 {
@@ -1719,6 +1740,7 @@ pub fn evaluate(
                     | Objective::DirectInitialization { value, .. }
                     | Objective::EliminateTemporary { value } => value,
                     Objective::SymbolAddressPairs { .. }
+                    | Objective::InstructionPatterns { .. }
                     | Objective::CallArgumentAddressPairs { .. }
                     | Objective::PromotedCopyCoalescing { .. }
                     | Objective::ScalarizedArrayInitialization { .. }
@@ -1801,6 +1823,7 @@ pub fn evaluate(
                         json!({"baseline_value":from.id,"candidate_value":to.id}),
                     )),
                     Objective::SymbolAddressPairs { .. }
+                    | Objective::InstructionPatterns { .. }
                     | Objective::CallArgumentAddressPairs { .. }
                     | Objective::PromotedCopyCoalescing { .. }
                     | Objective::ScalarizedArrayInitialization { .. }

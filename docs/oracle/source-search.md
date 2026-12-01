@@ -79,6 +79,7 @@ Named-value anchors need a unique, complete name/type/part binding before that g
 
 | Objective | Fields | Requires / limits |
 | --- | --- | --- |
+| `instruction_patterns` | `checks`, a map from names to lists of instruction windows | All windows must match. The report gives independent baseline and candidate results for each named check. |
 | `direct_initialization` | `value`, `constant`, `source_line?` | The first definition is a direct LI, or one local LI/MR pair, initializing the final register without a surviving copy. VR/FPR/GPR, one instruction-bearing block with linear empty scaffolding, no earlier barrier or use. No cross-block dominance. |
 | `range_category` | `value`, `target` | The allocator range (`physical`, `initial_object_range`, `before/inside/after_coalescing_window`) through births and confirmed merge roots. Not a source role. |
 | `change_range_category` | same | A change from the baseline, keeping boundary PCode and final instruction/relocation structure. Search only. |
@@ -90,6 +91,35 @@ Named-value anchors need a unique, complete name/type/part binding before that g
 | `eliminate_temporary` | `value` | Always indeterminate: there is no semantic lifetime evidence. |
 
 Ordinals are compiler record order, not C++ initialization, dominance or parameter order.
+
+### Emitted instruction checks
+
+Each window covers consecutive big-endian PowerPC words. Supply a function-relative byte `offset` to check a
+specific location, or omit it to search the whole function. **By default, the window requires a unique match.
+Multiple matches are indeterminate.** Set a positive `at_least` on a window to accept repeated matches.
+For example, `"at_least": 1` accepts any confirmed occurrence and `"at_least": 2` requires two distinct starting
+offsets. If confirmed matches fall short, unresolved locations leave the result indeterminate when they
+could make up the difference.
+
+Each instruction supplies a numeric `word` and an optional `mask` with all bits set by default. Clear any bits
+outside the mask in the expected word. Keep branch
+displacements and stack offsets in the mask when they are part of the requirement. An instruction with
+`word: 0` and `mask: 0` can account for an unconstrained slot.
+
+For relationships such as two arms writing the same address register, clear the five register bits and supply
+e.g. `"registers": {"D": "address"}`. The available decoded fields are `D`, `A`, `B` and `C`. Within one window a
+name binds the same register class and number wherever it appears. Different names bind distinct registers in
+the same class. A memory base encoded as zero only binds when the opcode actually uses r0.
+
+Constrained rows expect no relocation by default. Set `"relocation": {"kind": 109, "data_word": 1123024896}` to
+require an SDA21 relocation to the word for `120.f`, regardless of the generated symbol name. Omit `data_word`
+to check the relocation kind alone. The evaluator reads literal data from the relocation's section and addend
+when the data section has no relocations of its own.
+Unresolved data or unsupported register decoding can leave a location indeterminate.
+
+Use `observations.candidate.<check>.evaluation` and the per-window offsets to inspect partial progress.
+The [Prime Water case](source-search-prime-water.md) uses independent checks for the saved registers and
+the two clamp arms, and runs an instruction-window query against the source index.
 
 Every objective also needs consistent source/object hashes, a supported compiler and flags, stock-equivalent oracle
 output, provenance bound to its trace, complete graph coverage for the function and the requested relocations.

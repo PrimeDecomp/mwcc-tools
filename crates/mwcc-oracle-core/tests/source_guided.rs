@@ -212,6 +212,49 @@ fn contract(objective: Objective) -> Contract {
         purpose: Purpose::MechanismReproducer,
     }
 }
+#[test]
+fn instruction_objective_keeps_independent_check_results() {
+    let trace = synthetic(false, true, false);
+    let source = b"model source";
+    let compilation = compilation(&trace, source);
+    let report = provenance::parse(&trace).unwrap();
+    let input = Input {
+        compilation: &compilation,
+        provenance: &report,
+        source,
+        semantic_check: None,
+    };
+    let elf = mwcc_oracle_core::elf::Elf::parse(&compilation.object).unwrap();
+    let function = elf
+        .symbols()
+        .unwrap()
+        .into_iter()
+        .find(|s| s.name == "pipeline__Fii")
+        .unwrap();
+    let word = elf.function_words(&function).unwrap()[0];
+    let objective = serde_json::from_value(serde_json::json!({
+        "kind": "instruction_patterns",
+        "checks": {
+            "first_word": [{"offset": 0, "at_least": 1, "instructions": [{"word": word}]}],
+            "different_word": [{"offset": 0, "instructions": [{"word": word ^ 1}]}]
+        }
+    }))
+    .unwrap();
+    let evaluation = objective::evaluate(&contract(objective), &input, &input).unwrap();
+    assert_eq!(evaluation.overall.state, EvaluationState::Unsatisfied);
+    assert_eq!(
+        evaluation.observations["candidate"]["first_word"]["evaluation"]["state"],
+        "satisfied"
+    );
+    assert_eq!(
+        evaluation.observations["candidate"]["different_word"]["evaluation"]["state"],
+        "unsatisfied"
+    );
+    assert_eq!(
+        evaluation.observations["baseline"],
+        evaluation.observations["candidate"]
+    );
+}
 fn symbolic_pair_trace() -> String {
     let mut trace = synthetic(false, true, false)
         .replace(
