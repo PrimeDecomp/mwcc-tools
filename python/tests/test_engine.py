@@ -79,6 +79,26 @@ class FakeServer(unittest.TestCase):
             self.assertEqual([r['name'] for r in rows], ['a', 'b'])
             self.assertEqual(unit.last_summary, {'candidates': 2, 'output': 'out'})
 
+    def test_source_mutation_wrappers_forward_the_spec(self):
+        engine = unittest.mock.Mock()
+        engine.call_one.return_value = {'handle': 'a', 'unit': {}}
+        unit = Unit(engine, 'main/A')
+        spec = {'function': 'A::f', 'families': ['reread'], 'depth': 2, 'alternate_spellings': True}
+        unit.source_variants(mutations=spec, apply='reread:5:x:arrow-col1')
+        engine.call_one.assert_called_with('source.variants', handle='a', mutations=spec,
+                                           apply='reread:5:x:arrow-col1')
+        engine.call.return_value = [
+            {'row': {'name': 'reread:5:x:arrow-col1'}},
+            {'summary': {'mutations': {'tried': 1, 'untried': 2}}},
+        ]
+        rows = list(unit.mutation_sweep('out', 'A::f', families=['reread'], depth=2,
+                                        alternate_spellings=True, budget={'candidates': 1}))
+        engine.call.assert_called_with('experiment.run', handle='a',
+                                      plan={'output': 'out', 'space': {'mutations': spec},
+                                            'budget': {'candidates': 1}})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(unit.last_summary['mutations']['untried'], 2)
+
 
 class FindBinary(unittest.TestCase):
     def test_an_installed_release_runs_its_own_executable(self):

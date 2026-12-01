@@ -810,7 +810,9 @@ version = "0.5.3"
 dependencies = [
  "anyhow",
  "mwcc-compare",
+ "mwcc-mutation",
  "mwcc-project",
+ "schemars",
  "serde",
  "serde_json",
  "sha1",
@@ -824,6 +826,7 @@ dependencies = [
  "anyhow",
  "mwcc-compare",
  "mwcc-experiment",
+ "mwcc-mutation",
  "mwcc-oracle-core",
  "mwcc-project",
  "mwcc-trace",
@@ -835,6 +838,16 @@ dependencies = [
  "sha1",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "mwcc-mutation"
+version = "0.5.3"
+dependencies = [
+ "anyhow",
+ "regex",
+ "schemars",
+ "serde",
 ]
 
 [[package]]

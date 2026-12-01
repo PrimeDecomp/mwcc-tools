@@ -11,7 +11,7 @@ use mwcc_experiment::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Map;
 use std::path::PathBuf;
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -22,14 +22,13 @@ pub struct RunParams {
     pub unit: Option<String>,
     /// The plan (docs/oracle/experiments.md): `output`, `files`, `baseline`, `space`, `stages`, `strategy`,
     /// `budget`, `symbols`, `jobs`, `keep_objects`, `diff`, `timeout_ms`.
-    #[schemars(with = "Value")]
     pub plan: Plan,
 }
 
 #[derive(Serialize, JsonSchema)]
 pub struct RunResult {
-    /// The run: its candidates, statuses, controls, why it stopped, and its timing.
-    #[schemars(with = "Value")]
+    /// The run's controls, coverage, stop reason and timing. A mutations space includes generated,
+    /// skipped, compiled and untried counts in `summary.mutations`.
     pub summary: Summary,
 }
 

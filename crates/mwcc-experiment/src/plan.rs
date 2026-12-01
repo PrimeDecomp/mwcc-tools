@@ -6,6 +6,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use mwcc_project::inject::{self, Edit, Inject, Instruction};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,7 +19,7 @@ pub type Files = BTreeMap<String, Option<String>>;
 /// Exact replacements by file: each `[old, new]`, applied as the variants format applies them.
 pub type Edits = BTreeMap<String, Vec<(String, String)>>;
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     /// A new directory for the run (or one to resume).
@@ -58,7 +59,7 @@ fn default_stages() -> Vec<Stage> {
 }
 
 /// Where the candidates come from.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Space {
     /// Explicit candidates.
@@ -82,12 +83,16 @@ pub enum Space {
     /// each SWEEP makes of the baseline's instructions.
     Inject {
         function: String,
+        #[schemars(with = "String")]
         stage: inject::Stage,
         #[serde(default)]
+        #[schemars(with = "Vec<serde_json::Value>")]
         edits: Vec<OneOrMore>,
         #[serde(default)]
         sweep: Vec<Sweep>,
     },
+    /// Generated source edits in the unit's source, with an optional second pass of disjoint pairs.
+    Mutations(mwcc_mutation::Spec),
     /// The baseline with each `inline_max_size`.
     InlineMaxSize(Vec<u32>),
 }
@@ -99,7 +104,7 @@ impl Default for Space {
 }
 
 /// A named set of edits (an axis's choice, or one of a combination).
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EditSet {
     pub name: String,
@@ -108,7 +113,7 @@ pub struct EditSet {
 }
 
 /// A candidate as a plan gives it: complete files, edits of the baseline's, or both, and a flag.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Candidate {
     pub name: String,
@@ -119,21 +124,25 @@ pub struct Candidate {
     pub inline_max_size: Option<u32>,
     /// What-if PCode edits (docs/oracle/inject.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<serde_json::Value>")]
     pub inject: Option<Inject>,
     /// A variant `trace.realize` suggested: the model edit it realizes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested: Option<String>,
+    /// Information about the generated edits in a mutation candidate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mutation: Vec<mwcc_mutation::Tag>,
 }
 
 /// A stage of the evaluator, cheapest first; any can stop a candidate.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Stage {
     Compile,
     Score(ScoreStage),
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScoreStage {
     /// Stop the candidate (`pruned`) when its unit's fuzzy match is below this, or the first symbol's.
@@ -141,7 +150,7 @@ pub struct ScoreStage {
     pub prune_if_symbol_below: Option<f64>,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum Strategy {
     /// Every candidate, in the space's order.
@@ -149,7 +158,7 @@ pub enum Strategy {
     Enumerate,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Budget {
     pub candidates: Option<usize>,
@@ -169,6 +178,9 @@ pub struct Rendered {
     pub inject: Option<Inject>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggested: Option<String>,
+    /// Information about the generated edits in a mutation candidate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mutation: Vec<mwcc_mutation::Tag>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -311,6 +323,7 @@ impl Space {
                     })
                     .collect::<Result<_>>()?
             }
+            Space::Mutations(_) => bail!("a mutation space needs the baseline source"),
             Space::InlineMaxSize(sizes) => sizes
                 .iter()
                 .map(|&size| Candidate {
@@ -358,6 +371,7 @@ impl Candidate {
             inline_max_size: self.inline_max_size,
             inject: self.inject.clone(),
             suggested: self.suggested.clone(),
+            mutation: self.mutation.clone(),
             error,
         }
     }

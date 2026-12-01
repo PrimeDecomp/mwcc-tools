@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+mwcc-mutation = { path = "../mwcc-mutation" }
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true

@@ -195,13 +195,31 @@ class Unit:
             params['symbols'] = list(symbols)
         return self.engine.call_one('unit.score', **params)
 
+    def source_variants(self, variants=None, mutations=None, **options):
+        """Score supplied variants and/or a standard mutation specification, with an optional named apply."""
+        if variants is not None:
+            options['variants'] = variants
+        if mutations is not None:
+            options['mutations'] = mutations
+        return self.engine.call_one('source.variants', handle=self.handle, **options)
+
+    def mutation_sweep(self, output, function, families=None, depth=1, *, alternate_spellings=False, **plan):
+        """Yield experiment rows for FUNCTION's source mutations. Coverage is in last_summary['mutations']."""
+        spec = {'function': function, 'depth': depth}
+        if families is not None:
+            spec['families'] = list(families)
+        if alternate_spellings:
+            spec['alternate_spellings'] = True
+        return self.experiment(output, {'mutations': spec}, **plan)
+
     def experiment(self, output, space, stages=None, strategy=None, budget=None, **plan):
         """Yield each finished candidate's row (as results.jsonl gets it) of a plan run in OUTPUT, a new directory
         (or one to resume): SPACE, e.g. {'variants': {'text': ...}}, {'list': [...]}, {'axes': [...]},
         {'combinations': {...}}, {'inline_max_size': [...]} or {'inject': {'function': LINK_NAME, 'stage': 'raw',
         'edits': ['copy 12 r33'], 'sweep': ['copy', 'dest']}} (what-if PCode edits: docs/oracle/inject.md; a
-        row's `unchanged` says the edit left the object as the control's); STAGES (default compile then score), STRATEGY,
-        BUDGET and the plan's other fields (files, baseline, symbols, jobs, keep_objects, diff, timeout_ms).
+        row's `unchanged` says the edit left the object as the control's), or `{'mutations': {'function': F}}` for
+        standard source mutations. STAGES defaults to compile then score. STRATEGY, BUDGET and the other fields
+        (files, baseline, symbols, jobs, keep_objects, diff, timeout_ms) go to the plan.
         Stopping early cancels the run; the rows written stay. The summary is then `last_summary`."""
         plan = dict(plan, output=str(output), space=space)
         for key, value in (('stages', stages), ('strategy', strategy), ('budget', budget)):
@@ -264,7 +282,8 @@ class Trace:
 
     def realize(self, function, edits, class_=None, limit=None, text=False, evaluate=None):
         """Return source variants for one solution's EDITS. Pass a Unit as EVALUATE to verify the build control
-        and measure each GC/2.7 numbering variant. The resulting candidates also work with Unit.experiment."""
+        and measure each GC/2.7 numbering variant. Positive graph edits also try rereads of interfering locals.
+        The resulting candidates work with Unit.experiment."""
         params = {'edits': list(edits), 'text': text}
         if limit is not None:
             params['limit'] = limit

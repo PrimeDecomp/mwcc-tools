@@ -44,6 +44,15 @@ def try_variants(result):
             lines.append(f"      {regression}{change['function']}: {change['before']:.2f}% -> {change['after']:.2f}%")
         if variant.get('unpaired'):
             lines.append(f"      no longer paired: {', '.join(sorted(variant['unpaired']))}")
+    mutations = result.get('mutations')
+    if mutations:
+        lines.append('  Standard mutations')
+        for category in ('exact', 'improved'):
+            for variant in mutations[category]:
+                risk = any(tag['may_change_meaning'] for tag in variant['mutation'])
+                label = ' (may change meaning)' if risk else ''
+                lines.append(f"    {category} {variant['name']}  {variant['percent']:.2f}%{label}")
+        lines.append(f"    {mutations['remaining']} other results")
     if result.get('applied'):
         written = ', '.join(result.get('applied_files') or [])
         lines.append(f"applied {result['applied']!r}" + (f' to {written}' if written else ''))

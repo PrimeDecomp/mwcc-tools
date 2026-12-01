@@ -226,12 +226,18 @@ definitions and uses by trace line and use the register names from `views.cse`. 
 | `move`, `order` of a named local (and a `move`'s anchor) | `const` added or dropped, the signedness swapped (`int` / `unsigned int`, `s32` / `u32`), both; the declaration moved beside the anchor's; the initializer split from the declaration; the local made a temporary |
 | `move`, `order` of a temporary | the temporary named (`__typeof__(e) temp97 = e;`, with and without `const`), the expressions sharing most names with its CSE tree first; the declarations on its statement as for a local |
 | `drop` | a local made a temporary; on a temporary's statement, `e != 0` as `e ? 1 : 0`, its locals' declarations, a part named |
-| `degree +`, `neighbours +`, `link` | a use extended: the statement of its last use swapped with the next |
+| `degree +`, `neighbours +`, `link` | a use extended by swapping its statement with the next, or a fresh read of a local belonging to an interfering register |
 | `degree -`, `neighbours -`, `unlink` | the definition split (`x = a + b;` as `x = a; x += b;`), started later, or a part of it named |
 
 `limit` caps the candidates, taken from the edits in turn. The GC/2.7 evidence workflow defaults to eight
 candidates and caps explicit limits at 32. The original source heuristics default to 32. The trace's captured
 source (saved as `PREFIX.source`) supplies the text for the variants.
+
+For `degree +`, `neighbours +` and `link`, the tool walks the edited node's interference edges in its allocation
+round. It looks for each neighbor's source local, including a named local reached through a captured copy of a
+temporary. It then uses the shared [reread generator](experiments.md#standard-source-mutations) to substitute the
+local's initializer at individual uses. The change report identifies the neighbor, the local and any recorded
+temporary, and flags edits that may change meaning.
 
 The rewrites read the source as text: a variant that does not compile is reported as such by its row. Statements
 are only swapped when neither has a call and they share no identifier, so the swap keeps the meaning. The other

@@ -172,7 +172,7 @@ Result:
 
 | field | type | |
 |---|---|---|
-| `status` | [`Status`](#type-status) | **required** |
+| `status` | `Status` | **required** |
 | `exit_code` | `integer` | **required** |
 | `console` | `string` | **required**; The compiler's messages. |
 | `in_process` | `boolean` | **required** |
@@ -209,7 +209,7 @@ Result:
 
 | field | type | |
 |---|---|---|
-| `status` | [`Status`](#type-status) | **required** |
+| `status` | `Status` | **required** |
 | `compile` | [`CompileResult`](#type-compileresult) | The compile, when the unit was compiled. |
 | `score` | `any` | mwcc-compare's `UnitScore` (absent when the compile failed). |
 | `scores` | `{string: any}` | **required**; The entries of `scores`, by query. |
@@ -298,19 +298,19 @@ Parameters:
 | `handle` | `string` |  |
 | `project` | `string` |  |
 | `unit` | `string` |  |
-| `plan` | `any` | **required**; The plan (docs/oracle/experiments.md): `output`, `files`, `baseline`, `space`, `stages`, `strategy`, `budget`, `symbols`, `jobs`, `keep_objects`, `diff`, `timeout_ms`. |
+| `plan` | [`Plan`](#type-plan) | **required**; The plan (docs/oracle/experiments.md): `output`, `files`, `baseline`, `space`, `stages`, `strategy`, `budget`, `symbols`, `jobs`, `keep_objects`, `diff`, `timeout_ms`. |
 
 Result:
 
 | field | type | |
 |---|---|---|
-| `summary` | `any` | **required**; The run: its candidates, statuses, controls, why it stopped, and its timing. |
+| `summary` | [`Summary`](#type-summary) | **required**; The run's controls, coverage, stop reason and timing. A mutations space includes generated, skipped, compiled and untried counts in `summary.mutations`. |
 
 ### source
 
 #### `source.variants`
 
-try-variants: source variants (the @@@ format, complete files, or a plan's files/baseline/candidates) compiled in memory and scored against the unmodified source, with the chosen function's match and every function that changed; `apply` writes one into the tree.
+try-variants: supplied variants and standard function mutations compiled with overlays and compared with the unmodified source. `apply` writes the named candidate into the tree..
 
 Parameters:
 
@@ -321,13 +321,14 @@ Parameters:
 | `unit` | `string` |  |
 | `variants` | `string` | Variants in the `### name / @@@ old / @@@ new` format, as text or a file; they edit the unit's source. |
 | `variants_path` | `string` |  |
+| `mutations` | [`Spec`](#type-spec) | Generate standard source mutations from the unit's baseline, even without supplied variants. |
 | `candidates` | `[`[`SourceCandidate`](#type-sourcecandidate)`]` | Complete candidates: a source's text or file (`text`, `path`), or files by path (`files`). |
 | `files` | `[string]` | The files candidates may change (default: the unit's source), and the baseline's in place of the disk's. |
 | `baseline` | `{string: string}` |  |
 | `function` | `string` | The function reported first (mangled, demangled or short name). |
 | `jobs` | `integer` |  |
 | `keep` | `string` | Keep the run (each candidate's files, object and console) in this new directory. |
-| `apply` | `string` | Write this variant into the working tree after the run. |
+| `apply` | `string` | Write the variant with this exact name into the working tree after the run. |
 
 Result:
 
@@ -339,6 +340,7 @@ Result:
 | `fuzzy` | `number` |  |
 | `function` | [`Chosen`](#type-chosen) |  |
 | `variants` | `[`[`VariantResult`](#type-variantresult)`]` | **required** |
+| `mutations` | [`MutationResults`](#type-mutationresults) |  |
 | `warnings` | `[string]` | **required**; The variants format's warnings (an edit that replaces text with itself). |
 | `applied` | `string` |  |
 | `applied_files` | `[string]` | **required**; The files `apply` wrote (or removed). |
@@ -1259,6 +1261,27 @@ Result:
 
 ### Types
 
+<a id="type-budget"></a>**`Budget`**
+
+| field | type | |
+|---|---|---|
+| `candidates` | `integer` |  |
+| `compiles` | `integer` |  |
+| `seconds` | `number` |  |
+| `cancel_file` | `string` | The run stops when this file exists. |
+
+<a id="type-candidate"></a>**`Candidate`**: A candidate as a plan gives it: complete files, edits of the baseline's, or both, and a flag.
+
+| field | type | |
+|---|---|---|
+| `name` | `string` | **required** |
+| `files` | `{string: string}` |  |
+| `edits` | `{string: [[any]]}` |  |
+| `inline_max_size` | `integer` |  |
+| `inject` | `any` | What-if PCode edits (docs/oracle/inject.md). |
+| `suggested` | `string` | A variant `trace.realize` suggested: the model edit it realizes. |
+| `mutation` | `[`[`Tag`](#type-tag)`]` | Information about the generated edits in a mutation candidate. |
+
 <a id="type-change"></a>**`Change`**
 
 | field | type | |
@@ -1291,7 +1314,7 @@ Result:
 
 | field | type | |
 |---|---|---|
-| `status` | [`Status`](#type-status) | **required** |
+| `status` | `Status` | **required** |
 | `exit_code` | `integer` | **required** |
 | `console` | `string` | **required**; The compiler's messages. |
 | `in_process` | `boolean` | **required** |
@@ -1300,6 +1323,50 @@ Result:
 | `cancelled` | `boolean` | **required** |
 | `object` | [`ObjectInfo`](#type-objectinfo) |  |
 | `trace_bytes` | `integer` | **required**; The trace's size (a traced compile). |
+
+<a id="type-control"></a>**`Control`**: The unmodified control: compiled first and last.
+
+| field | type | |
+|---|---|---|
+| `status` | `Status` |  |
+| `identical_to_build` | `boolean` | Its object equals the build's (only meaningful without baseline overrides). |
+| `deterministic` | `boolean` | The repeat at the end gave the same object. |
+| `fuzzy` | `number` |  |
+| `scores` | `{string:`[`SymbolScore`](#type-symbolscore)`}` | **required** |
+| `functions` | `{string: number}` | **required** |
+| `console` | `string` |  |
+
+<a id="type-counts"></a>**`Counts`**
+
+| field | type | |
+|---|---|---|
+| `generated` | `integer` | **required** |
+| `tried` | `integer` | **required**; Candidates that obtained a row, including cached and duplicate results. |
+| `compiled` | `integer` | **required**; Candidates that actually invoked a compiler, including compile errors. |
+| `untried` | `integer` | **required** |
+| `work_ms` | `number` | **required**; The sum of the candidates' elapsed milliseconds. |
+
+<a id="type-coverage"></a>**`Coverage`**
+
+| field | type | |
+|---|---|---|
+| `generated` | `integer` | **required** |
+| `tried` | `integer` | **required**; Candidates that obtained a row, including cached and duplicate results. |
+| `compiled` | `integer` | **required**; Candidates that actually invoked a compiler, including compile errors. |
+| `untried` | `integer` | **required** |
+| `work_ms` | `number` | **required**; The sum of the candidates' elapsed milliseconds. |
+| `skipped` | `integer` | **required**; Rejected source opportunities and overlapping pairs. |
+| `skips` | `[`[`Skip`](#type-skip)`]` | **required** |
+| `overlapping_pairs` | `integer` | **required** |
+| `by_family` | `{string:`[`Counts`](#type-counts)`}` | **required** |
+| `generation_ms` | `number` | **required** |
+
+<a id="type-editset"></a>**`EditSet`**: A named set of edits (an axis's choice, or one of a combination).
+
+| field | type | |
+|---|---|---|
+| `name` | `string` | **required** |
+| `edits` | `{string: [[any]]}` |  |
 
 <a id="type-evaluateparams"></a>**`EvaluateParams`**
 
@@ -1325,6 +1392,10 @@ Result:
 | `unit` | `string` | **required** |
 | `error` | `string` | **required** |
 
+<a id="type-family"></a>**`Family`**
+
+`"reread" \| "reuse" \| "declaration_variants" \| "split_initializer" \| "inline_local" \| "declaration_order"`
+
 <a id="type-impactunit"></a>**`ImpactUnit`**
 
 | field | type | |
@@ -1343,6 +1414,17 @@ Result:
 | `params` | `any` |  |
 | `result` | `any` |  |
 
+<a id="type-mutationresults"></a>**`MutationResults`**
+
+| field | type | |
+|---|---|---|
+| `function` | [`Chosen`](#type-chosen) | **required** |
+| `exact` | `[`[`VariantResult`](#type-variantresult)`]` | **required** |
+| `improved` | `[`[`VariantResult`](#type-variantresult)`]` | **required** |
+| `remaining` | `integer` | **required** |
+| `coverage` | [`Coverage`](#type-coverage) | **required** |
+| `wall_ms` | `number` | **required** |
+
 <a id="type-objectinfo"></a>**`ObjectInfo`**
 
 | field | type | |
@@ -1350,6 +1432,37 @@ Result:
 | `size` | `integer` | **required** |
 | `sha1` | `string` | **required** |
 | `path` | `string` |  |
+
+<a id="type-persistent"></a>**`Persistent`**: The persistent compilers' counters over a run (the pool's, which other runs may share).
+
+| field | type | |
+|---|---|---|
+| `fast` | `integer` | **required**; Candidates they compiled (failures they reported among them). |
+| `trusted_failures` | `integer` | **required** |
+| `rechecked` | `integer` | **required**; Their failures compiled normally, and of those, the ones the normal compile accepted (each a persistent compiler dropped: there should be none). |
+| `mismatches` | `integer` | **required** |
+| `verified` | `integer` | **required**; With `MWCC_PERSIST_VERIFY`, candidates also compiled normally and compared. |
+| `not_ready` | `integer` | **required**; Candidates compiled normally, as none of their context was ready. |
+| `starts` | `integer` | **required** |
+| `start_failures` | `integer` | **required** |
+
+<a id="type-plan"></a>**`Plan`**
+
+| field | type | |
+|---|---|---|
+| `output` | `string` | **required**; A new directory for the run (or one to resume). |
+| `files` | `[string]` | The files candidates may change (default: the unit's source). |
+| `baseline` | `{string: string}` | The baseline's files in place of the disk's. |
+| `space` | [`Space`](#type-space) | **required** |
+| `stages` | `[`[`Stage`](#type-stage)`]` | default `["compile",{"score":{"prune_if_fuzzy_below":null,"prune_if_symbol_below":null}}]` |
+| `strategy` | [`Strategy`](#type-strategy) | default `"enumerate"` |
+| `budget` | [`Budget`](#type-budget) | default `{"candidates":null,"compiles":null,"seconds":null,"cancel_file":null}` |
+| `symbols` | `[string]` | The functions whose scores each row gives (decomp_experiment's `score_symbols`). |
+| `jobs` | `integer` | Candidates evaluated at once (default: the processors, at most 8). |
+| `keep_objects` | `boolean` | Keep each candidate's object, and its diff (`diff.json`), in its directory. |
+| `diff` | `boolean` |  |
+| `functions` | `boolean` | Each row (and the control) with every target function's match (`functions`). |
+| `timeout_ms` | `integer` | A compile's limit. |
 
 <a id="type-profiled"></a>**`Profiled`**
 
@@ -1383,6 +1496,13 @@ Result:
 | `other` | `integer` | **required** |
 | `verdict` | `string` | **required** |
 
+<a id="type-scorestage"></a>**`ScoreStage`**
+
+| field | type | |
+|---|---|---|
+| `prune_if_fuzzy_below` | `number` | Stop the candidate (`pruned`) when its unit's fuzzy match is below this, or the first symbol's. |
+| `prune_if_symbol_below` | `number` |  |
+
 <a id="type-side"></a>**`Side`**: A unit and the files in place of the disk's.
 
 | field | type | |
@@ -1398,10 +1518,22 @@ Result:
 | field | type | |
 |---|---|---|
 | `size` | `integer` | **required** |
-| `status` | [`Status`](#type-status) | **required** |
+| `status` | `Status` | **required** |
 | `fuzzy` | `number` | The size-weighted function match (inline-sweep's). |
 | `changed` | `[`[`Change`](#type-change)`]` | **required**; The functions whose match differs from the configured compile's. |
 | `console` | `string` |  |
+
+<a id="type-skip"></a>**`Skip`**
+
+| field | type | |
+|---|---|---|
+| `line` | `integer` | **required** |
+| `local` | `string` |  |
+| `reason` | [`SkipReason`](#type-skipreason) | **required** |
+
+<a id="type-skipreason"></a>**`SkipReason`**
+
+`"conditional_compilation" \| "unsupported_syntax" \| "macro" \| "shadowed_or_redeclared" \| "increment_or_decrement_initializer" \| "assignment_initializer" \| "new_initializer" \| "unsupported_initializer" \| "write" \| "address_taken"`
 
 <a id="type-sourcecandidate"></a>**`SourceCandidate`**
 
@@ -1412,9 +1544,92 @@ Result:
 | `text` | `string` |  |
 | `files` | `{string: string}` |  |
 
+<a id="type-space"></a>**`Space`**: Where the candidates come from.
+
+`object \| object \| object \| object \| object \| object \| object`
+
+<a id="type-spec"></a>**`Spec`**
+
+| field | type | |
+|---|---|---|
+| `function` | `string` | **required**; A short name, qualified name, or qualified C++ signature. |
+| `families` | `[`[`Family`](#type-family)`]` | default `["reread","reuse","declaration_variants","split_initializer","inline_local","declaration_order"]`; The enabled families (default: all). |
+| `depth` | `integer` | default `1`; 1 for singles, 2 to follow the singles with disjoint pairs. |
+| `alternate_spellings` | `boolean` | Also try the parenthesized spelling of a rewritten member receiver. |
+
+<a id="type-stage"></a>**`Stage`**: A stage of the evaluator, cheapest first; any can stop a candidate.
+
+`"compile" \| object`
+
 <a id="type-status"></a>**`Status`**
 
 `"ok" \| "compile_error"`
+
+<a id="type-status-2"></a>**`Status`**
+
+`"ok" \| "compile_error" \| "evaluation_error"`
+
+<a id="type-strategy"></a>**`Strategy`**
+
+`"enumerate"`
+
+<a id="type-summary"></a>**`Summary`**
+
+| field | type | |
+|---|---|---|
+| `output` | `string` | **required** |
+| `candidates` | `integer` | **required** |
+| `evaluated` | `integer` | **required** |
+| `mutations` | [`Coverage`](#type-coverage) | Coverage for an experiment over generated source mutations. |
+| `resumed` | `integer` | **required**; Rows a resumed run found already written. |
+| `statuses` | `{string: integer}` | **required** |
+| `duplicates` | `integer` | **required**; Candidates with an earlier one's files and flags (not evaluated again). |
+| `compile_hits` | `integer` | **required**; Candidates the compile cache answered, and the scores the target had kept (an equal object's). |
+| `score_hits` | `integer` | **required** |
+| `persistent` | [`Persistent`](#type-persistent) | What the persistent compilers did meanwhile (with a pool). |
+| `control` | [`Control`](#type-control) | **required** |
+| `stopped` | `string` | Why it stopped early, if it did (a budget, a cancel). |
+| `timing` | [`Timing`](#type-timing) | **required** |
+| `productive` | `number` | **required**; (compile + score + model) / (wall time * jobs): the share of the workers' time spent working. |
+| `jobs` | `integer` | **required** |
+| `wall_ms` | `number` | **required** |
+
+<a id="type-sweep"></a>**`Sweep`**: The edits a sweep makes of the baseline's instructions.
+
+`"copy" \| "dest"`
+
+<a id="type-symbolscore"></a>**`SymbolScore`**: decomp_experiment's `score_symbols` entry of a function.
+
+| field | type | |
+|---|---|---|
+| `percent` | `number` |  |
+| `original` | `integer` | **required** |
+| `emitted` | `integer` | **required** |
+| `differing` | `integer` | **required** |
+| `exact_instructions` | `boolean` | **required** |
+| `strict` | `string` | The strict level's verdict (with the scores' `strict`): `exact`, or its most fundamental difference (`size`, `code`, `reloc-layout`, `target-name`, `unresolved`, `literal`). |
+
+<a id="type-tag"></a>**`Tag`**
+
+| field | type | |
+|---|---|---|
+| `family` | [`Family`](#type-family) | **required** |
+| `line` | `integer` | **required** |
+| `local` | `string` | **required** |
+| `form` | `string` | **required** |
+| `may_change_meaning` | `boolean` | **required** |
+
+<a id="type-timing"></a>**`Timing`**: Where time went, in milliseconds.
+
+| field | type | |
+|---|---|---|
+| `load` | `number` | **required** |
+| `compile` | `number` | **required** |
+| `score` | `number` | **required** |
+| `trace` | `number` | **required** |
+| `model` | `number` | **required** |
+| `queue` | `number` | **required** |
+| `other` | `number` | **required** |
 
 <a id="type-tracedfunction"></a>**`TracedFunction`**
 
@@ -1453,6 +1668,7 @@ Result:
 | `delta` | `number` | Against the unmodified source's. |
 | `percent` | `number` | The chosen function's match, and its change. |
 | `percent_delta` | `number` |  |
+| `mutation` | `[`[`Tag`](#type-tag)`]` | **required** |
 | `changed` | `[`[`Changed`](#type-changed)`]` | **required**; The other functions whose match changed (worst first), by their demangled names. |
 | `unpaired` | `[string]` | **required**; The functions paired before that are not now. |
 | `duplicate_of` | `string` |  |
