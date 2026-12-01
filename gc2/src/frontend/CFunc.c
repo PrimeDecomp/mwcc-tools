@@ -1302,8 +1302,10 @@ static void CFunc_NameLocalStaticDataObject(Object* obj, char* str) {
 }
 
 static void sinit_skip_initialized(void) {
+    Statement* stmt;
+
     sinit_label = newlabel();
-    Statement* stmt = CFunc_AppendStatement(ST_IFGOTO);
+    stmt = CFunc_AppendStatement(ST_IFGOTO);
     stmt->expr = create_objectnode(sinit_first_object);
     stmt->label = sinit_label;
 }
@@ -1318,6 +1320,8 @@ void CFunc_BeginStaticInitialization(Object* owner) {
 #endif
 
 static void sinit_insert_expr(ENode* expr) {
+    Statement* stmt;
+
 #if VERSION != VERSION_WII_1_0RC1
     if (!sinit_first_object) {
         sinit_first_object = CParser_NewCompilerDefDataObject();
@@ -1330,7 +1334,7 @@ static void sinit_insert_expr(ENode* expr) {
     }
 #endif
 
-    Statement* stmt = CFunc_AppendStatement(ST_EXPRESSION);
+    stmt = CFunc_AppendStatement(ST_EXPRESSION);
     stmt->expr = expr;
 }
 

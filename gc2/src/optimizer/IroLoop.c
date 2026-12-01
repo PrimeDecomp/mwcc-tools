@@ -1118,10 +1118,12 @@ void IRO_FindLoops(void) {
         }
 
         if (isHeader) {
+            IRONode* motionPreheader;
+
             IncLoopDepth();
             IRO_Dump("IRO_FindLoops:Found loop with header %d\n", fnode->index);
             IRO_DumpBits("Loop includes: ", InLoop);
-            IRONode* motionPreheader = MyHandleLoop_Motion(fnode);
+            motionPreheader = MyHandleLoop_Motion(fnode);
             IRO_UpdateFlagsOnInts();
             MyHandleLoop_Vector(fnode, motionPreheader);
             RemoveNoopsFromExprList();
