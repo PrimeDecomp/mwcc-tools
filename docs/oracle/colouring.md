@@ -86,13 +86,22 @@ On a matched function, every derived target equals our register.
 ### `trace.force`
 
 Colours the graph as it is, with the nodes that claim each non-volatile target register reordered by that register,
-highest first. The claimer of a register is the first node in the colouring order whose target it is. The other
-nodes with that target stay where they are: they take the register, once claimed, as the lowest one their coloured
-neighbours leave free, and moved earlier, with fewer neighbours coloured, they can take a volatile one instead.
+highest first. The claimer of a register is the first node in the colouring order whose target it is; the other nodes
+with that target, its sharers, take the register once claimed, as the lowest one their coloured neighbours leave free.
+Force tries two orders and keeps the one with fewer registers wrong:
+
+1. Every node with a non-volatile target, in their places, ordered by target. Each sharer comes before the next claim,
+   so it can't take a lower non-volatile register that no neighbour holds yet; but moved earlier, with fewer
+   neighbours coloured, a sharer can take a volatile register instead.
+2. Only the claimers, ordered by target. The sharers stay in place, except one that its claimer moved past, which
+   goes to just after the claimer. On an order that already gives the target, nothing moves.
 
 * **EXACT** means the graph can give the target's colours and only the colouring order is wrong. Search the
   numbering (and the degrees, which decide the passes).
-* Otherwise no order of the claims gives the target. The graph itself must change: an edge, or a node.
+* Otherwise neither order gives the target. Force reorders only the nodes with non-volatile targets, so the numbering
+  may still be all that is wrong: on renumbered copies of traced colourings (one node moved, so the target is
+  reachable), force was exact on only 56% (The Wind Waker, GC 1.3.2). Search the numbering first; if it fails, the
+  graph must change: an edge, or a node.
 
 ### `trace.search`
 

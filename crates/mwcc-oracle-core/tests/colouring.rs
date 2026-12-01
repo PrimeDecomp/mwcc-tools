@@ -1,10 +1,18 @@
 use mwcc_oracle_core::{
-    colouring::search::{self, Options, Problem},
+    colouring::{
+        Edit, edited, final_colours,
+        search::{self, Options, Problem},
+        select,
+    },
     python_random::Random,
-    trace::Round,
+    trace::{Node, Round},
 };
 use serde_json::Value;
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+};
 fn fixture(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/colouring")
@@ -45,22 +53,153 @@ fn mixed_random_operations_match_cpython_across_twists() {
     }
 }
 
-/// Colourings traced from GC 1.3.2 (The Wind Waker), with the compiler's own colours as the targets, so force must be
-/// exact. Several nodes share a claimer's target: moving those too (into the claims' places) would colour some of
-/// them earlier, with fewer neighbours coloured, and give them a volatile register.
+fn force_case(case: &Value) -> (Round, BTreeMap<u32, i32>, String, u32) {
+    (
+        serde_json::from_value(case["round"].clone()).unwrap(),
+        serde_json::from_value(case["targets"].clone()).unwrap(),
+        case["class"].as_str().unwrap().into(),
+        case["count"].as_u64().unwrap() as u32,
+    )
+}
+
+/// A colouring traced from GC 1.3.2 (The Wind Waker), with the compiler's own colours as the targets, so its order is
+/// already right. Ordering every node with a non-volatile target by target moves sharers of a claimed register
+/// earlier, where fewer neighbours are coloured, and some take a volatile register. Ordering only the claimers
+/// changes nothing on a right order, as select claims from the highest register down.
 #[test]
 fn force_is_exact_on_the_compilers_own_colours() {
     for case in fixture("force.json").as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let round: Round = serde_json::from_value(case["round"].clone()).unwrap();
-        let targets: BTreeMap<u32, i32> = serde_json::from_value(case["targets"].clone()).unwrap();
-        let class = case["class"].as_str().unwrap();
-        let count = case["count"].as_u64().unwrap() as u32;
-        let problem = Problem::new(&round, class, Some(count), targets).unwrap();
+        let (round, targets, class, count) = force_case(case);
+        let problem = Problem::new(&round, &class, Some(count), targets).unwrap();
         assert!(problem.base.wrong.is_empty(), "replay {name}");
+        assert!(!coloured(&problem, &search::by_target(&problem)), "{name}");
+        assert_eq!(
+            search::by_claimer(&problem),
+            problem.base.replay.order,
+            "{name}"
+        );
         let forced = search::force(&problem).unwrap();
         assert!(forced.exact, "force {name}: still wrong {:?}", forced.wrong);
     }
+}
+
+/// Renumbered copies of the fixture: each colourable node numbered just after each other one, keeping the original
+/// colours as the targets. The targets are reachable (by the original numbering) and the order is wrong. Force is
+/// exact on few of them, as it reorders only the nodes with non-volatile targets; ordering them by target alone, on
+/// none.
+#[test]
+fn force_on_renumbered_copies_of_the_compilers_own_colours() {
+    for case in fixture("force.json").as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let (round, targets, class, count) = force_case(case);
+        let nodes: Vec<_> = round.order.iter().map(|(v, _)| *v).collect();
+        let (mut cases, mut by_target, mut exact) = (0, 0, 0);
+        let mut seen = BTreeSet::new();
+        for node in &nodes {
+            for anchor in &nodes {
+                if node == anchor {
+                    continue;
+                }
+                let edit = Edit::Move {
+                    node: *node,
+                    after: true,
+                    anchor: *anchor,
+                };
+                let (graph, rename) = edited(&round, &[edit]).unwrap();
+                if rename.is_empty() || !seen.insert(rename.clone().into_iter().collect::<Vec<_>>())
+                {
+                    continue;
+                }
+                let name = |v: u32| rename.get(&v).copied().unwrap_or(v);
+                let targets = targets.iter().map(|(v, c)| (name(*v), *c)).collect();
+                let problem = Problem::new(&graph, &class, Some(count), targets).unwrap();
+                if problem.base.wrong.is_empty() {
+                    continue;
+                }
+                cases += 1;
+                let forced = search::force(&problem).unwrap();
+                exact += usize::from(forced.exact);
+                by_target += usize::from(coloured(&problem, &search::by_target(&problem)));
+            }
+        }
+        assert_eq!((cases, by_target, exact), (1311, 0, 29), "{name}");
+    }
+}
+
+/// Whether ORDER gives PROBLEM's targets.
+fn coloured(problem: &Problem<'_>, order: &[u32]) -> bool {
+    let mut result = select(problem.round, order, &problem.used, problem.class).unwrap();
+    final_colours(problem.round, &mut result.colour);
+    result.spilled.is_empty()
+        && problem
+            .targets
+            .iter()
+            .all(|(v, t)| result.colour.get(v) == Some(t))
+}
+
+/// A graph of nodes 32 to LAST, all interfering with r0 and r3 (the volatile registers, so none is free) and with
+/// each other but for the pairs APART. Every degree is below k, so the colouring order is from LAST down to 32.
+fn small_graph(last: u32, apart: &[(u32, u32)]) -> Round {
+    let mut round = Round {
+        class: 4,
+        k: 8,
+        start: 32,
+        count: last + 1,
+        mask: Some(9),
+        ..Default::default()
+    };
+    for v in 32..=last {
+        let neighbors: Vec<u32> = [0, 3]
+            .into_iter()
+            .chain(32..=last)
+            .filter(|n| *n != v && !apart.contains(&(v, *n)) && !apart.contains(&(*n, v)))
+            .collect();
+        round.nodes.insert(
+            v,
+            Node {
+                pointer: format!("{v:x}"),
+                degree: neighbors.len() as i32,
+                flags: 0,
+                color: -1,
+                neighbors,
+            },
+        );
+    }
+    round
+}
+
+/// A claimer moved to a later place passes the sharers of its register in between, which must then follow it. In
+/// the order `[35, 34, 33, 32]`, 35 and 34 target r29 (they don't interfere), 33 r30 and 32 r31. With only the
+/// claimers ordered and 34 left in place, 34 comes before 35 and claims r30.
+#[test]
+fn force_colours_a_sharer_after_its_claimer() {
+    let round = small_graph(35, &[(34, 35)]);
+    let targets = BTreeMap::from([(32, 31), (33, 30), (34, 29), (35, 29)]);
+    let problem = Problem::new(&round, "GPR", None, targets).unwrap();
+    assert_eq!(problem.base.replay.order, [35, 34, 33, 32]);
+    assert!(!problem.base.wrong.is_empty());
+    let order = search::by_claimer(&problem);
+    assert_eq!(order, [32, 33, 35, 34]);
+    assert!(coloured(&problem, &order));
+    assert!(search::force(&problem).unwrap().exact);
+}
+
+/// A sharer left after the next claim can take that lower register, if no neighbour holds it. In the order
+/// `[34, 33, 32]`, 34 and 32 target r31 and 33 r30; 32 interferes with neither. Ordering only the claimers changes
+/// nothing, and 32 takes r30; ordering every node with a non-volatile target puts 32 before 33's claim.
+#[test]
+fn force_colours_a_sharer_before_the_next_claim() {
+    let round = small_graph(34, &[(32, 33), (32, 34)]);
+    let targets = BTreeMap::from([(32, 31), (33, 30), (34, 31)]);
+    let problem = Problem::new(&round, "GPR", None, targets).unwrap();
+    assert_eq!(problem.base.replay.order, [34, 33, 32]);
+    assert!(!problem.base.wrong.is_empty());
+    assert!(!coloured(&problem, &search::by_claimer(&problem)));
+    let order = search::by_target(&problem);
+    assert_eq!(order, [34, 32, 33]);
+    assert!(coloured(&problem, &order));
+    assert!(search::force(&problem).unwrap().exact);
 }
 
 #[test]
