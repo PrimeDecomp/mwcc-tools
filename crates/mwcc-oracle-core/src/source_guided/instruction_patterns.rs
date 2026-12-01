@@ -13,8 +13,11 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Window {
-    /// Function-relative byte offset. Omit to look for one unique occurrence.
+    /// Function-relative byte offset. Omit to search the whole function.
     pub offset: Option<u32>,
+    /// Minimum number of confirmed matches. Omit to require one unique match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_least: Option<usize>,
     pub instructions: Vec<Instruction>,
 }
 
@@ -49,6 +52,7 @@ pub(super) fn validate(checks: &BTreeMap<String, Vec<Window>>) -> Result<()> {
             "an instruction check needs a name and at least one window"
         );
         for window in windows {
+            ensure!(window.at_least != Some(0), "at_least must be positive");
             ensure!(
                 window.offset.is_none_or(|offset| offset.is_multiple_of(4))
                     && window.instructions.iter().any(|row| row.mask != 0),
@@ -216,16 +220,24 @@ fn observe_window(elf: &Elf<'_>, function: &Function<'_>, window: &Window) -> Wi
             }
         }
     }
-    let evaluation = match (matching_offsets.len(), unresolved_offsets.is_empty()) {
-        (0, true) => false_result("instruction window did not match"),
-        (1, true) => Evaluation::satisfied(),
-        (0..=1, false) => Evaluation::indeterminate(
-            EvidenceGap::CompilerStateCoverage,
-            "a possible instruction window has unresolved operand or relocation evidence",
+    let evaluation = match (
+        window.at_least,
+        matching_offsets.len(),
+        unresolved_offsets.len(),
+    ) {
+        (Some(minimum), matched, _) if matched >= minimum => Evaluation::satisfied(),
+        (Some(minimum), matched, unresolved) if matched + unresolved < minimum => false_result(
+            &format!("instruction window requires at least {minimum} matches"),
         ),
-        _ => Evaluation::indeterminate(
+        (None, 0, 0) => false_result("instruction window did not match"),
+        (None, 1, 0) => Evaluation::satisfied(),
+        (None, 2.., _) => Evaluation::indeterminate(
             EvidenceGap::AmbiguousCorrespondence,
             "instruction window has multiple matches",
+        ),
+        _ => Evaluation::indeterminate(
+            EvidenceGap::CompilerStateCoverage,
+            "a possible instruction window has unresolved operand or relocation evidence",
         ),
     };
     WindowObservation {
@@ -296,7 +308,12 @@ mod tests {
         .unwrap()
     }
 
-    fn check(words: &[u32], data: &[u8], relocation_offsets: &[u32]) -> WindowObservation {
+    fn check(
+        window: &Window,
+        words: &[u32],
+        data: &[u8],
+        relocation_offsets: &[u32],
+    ) -> WindowObservation {
         let bytes: Vec<_> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
         let elf = Elf {
             sections: vec![Section {
@@ -339,12 +356,13 @@ mod tests {
                 bytes: &bytes,
                 relocations,
             },
-            &clamp_window(),
+            window,
         )
     }
 
     #[test]
     fn clamp_window_binds_both_paths_to_the_load_and_retains_branch_displacements() {
+        let window = clamp_window();
         let literal = 0x42f00000_u32.to_be_bytes();
         for r in [4, 17] {
             let words = [
@@ -354,7 +372,7 @@ mod tests {
                 0x38010018 | r << 21,
                 0xc0000000 | r << 16,
             ];
-            let matched = check(&words, &literal, &[4]);
+            let matched = check(&window, &words, &literal, &[4]);
             assert_eq!(matched.evaluation.state, EvaluationState::Satisfied);
             assert_eq!(matched.matching_offsets, [0]);
 
@@ -366,38 +384,60 @@ mod tests {
                 let mut changed = words;
                 changed[index] = replacement;
                 assert_eq!(
-                    check(&changed, &literal, &[4]).evaluation.state,
+                    check(&window, &changed, &literal, &[4]).evaluation.state,
                     EvaluationState::Unsatisfied
                 );
             }
             assert_eq!(
-                check(&words, &literal, &[8]).evaluation.state,
+                check(&window, &words, &literal, &[8]).evaluation.state,
                 EvaluationState::Unsatisfied
             );
             assert_eq!(
-                check(&words, &[0; 4], &[4]).evaluation.state,
+                check(&window, &words, &[0; 4], &[4]).evaluation.state,
                 EvaluationState::Unsatisfied
             );
             assert_eq!(
-                check(&words, &[], &[4]).evaluation.state,
-                EvaluationState::Indeterminate
-            );
-            assert_eq!(
-                check(&[words, words].concat(), &literal, &[4, 24])
-                    .evaluation
-                    .state,
+                check(&window, &words, &[], &[4]).evaluation.state,
                 EvaluationState::Indeterminate
             );
         }
         let hoisted = [0x38a10018, 0x40800008, 0x38a00000, 0xc0050000];
         assert_eq!(
-            check(&hoisted, &literal, &[8]).evaluation.state,
+            check(&window, &hoisted, &literal, &[8]).evaluation.state,
             EvaluationState::Unsatisfied
         );
         let no_base = [0x4080000c, 0x38000000, 0x48000008, 0x38010018, 0xc0000000];
         assert_eq!(
-            check(&no_base, &literal, &[4]).evaluation.state,
+            check(&window, &no_base, &literal, &[4]).evaluation.state,
             EvaluationState::Unsatisfied
         );
+    }
+
+    #[test]
+    fn minimum_occurrences_handle_repeated_and_unresolved_matches() {
+        let words = [0x4080000c, 0x38800000, 0x48000008, 0x38810018, 0xc0040000].repeat(2);
+        let literal = 0x42f00000_u32.to_be_bytes();
+        let mut window = clamp_window();
+        let repeated = check(&window, &words, &literal, &[4, 24]);
+        assert_eq!(repeated.evaluation.state, EvaluationState::Indeterminate);
+
+        window.at_least = Some(2);
+        let repeated = check(&window, &words, &literal, &[4, 24]);
+        assert_eq!(repeated.evaluation.state, EvaluationState::Satisfied);
+        assert_eq!(repeated.matching_offsets, [0, 20]);
+        assert_eq!(
+            check(&window, &words, &literal, &[4]).evaluation.state,
+            EvaluationState::Unsatisfied
+        );
+        let unresolved = check(&window, &words, &[], &[4, 24]);
+        assert_eq!(unresolved.evaluation.state, EvaluationState::Indeterminate);
+        assert_eq!(unresolved.unresolved_offsets, [0, 20]);
+        assert_eq!(
+            check(&window, &words, &[], &[4]).evaluation.state,
+            EvaluationState::Unsatisfied
+        );
+
+        window.at_least = Some(0);
+        assert!(validate(&BTreeMap::from([("repeat".into(), vec![window])])).is_err());
     }
 }

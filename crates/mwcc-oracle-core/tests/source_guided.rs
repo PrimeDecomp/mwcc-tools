@@ -235,7 +235,7 @@ fn instruction_objective_keeps_independent_check_results() {
     let objective = serde_json::from_value(serde_json::json!({
         "kind": "instruction_patterns",
         "checks": {
-            "first_word": [{"offset": 0, "instructions": [{"word": word}]}],
+            "first_word": [{"offset": 0, "at_least": 1, "instructions": [{"word": word}]}],
             "different_word": [{"offset": 0, "instructions": [{"word": word ^ 1}]}]
         }
     }))

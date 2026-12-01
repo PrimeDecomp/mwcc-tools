@@ -95,8 +95,14 @@ Ordinals are compiler record order, not C++ initialization, dominance or paramet
 ### Emitted instruction checks
 
 Each window covers consecutive big-endian PowerPC words. Supply a function-relative byte `offset` to check a
-specific location, or omit it to look for one unique occurrence. Each instruction supplies a numeric `word` and
-an optional `mask` with all bits set by default. Clear any bits outside the mask in the expected word. Keep branch
+specific location, or omit it to search the whole function. **By default, the window requires a unique match.
+Multiple matches are indeterminate.** Set a positive `at_least` on a window to accept repeated matches.
+For example, `"at_least": 1` accepts any confirmed occurrence and `"at_least": 2` requires two distinct starting
+offsets. If confirmed matches fall short, unresolved locations leave the result indeterminate when they
+could make up the difference.
+
+Each instruction supplies a numeric `word` and an optional `mask` with all bits set by default. Clear any bits
+outside the mask in the expected word. Keep branch
 displacements and stack offsets in the mask when they are part of the requirement. An instruction with
 `word: 0` and `mask: 0` can account for an unconstrained slot.
 
@@ -109,7 +115,7 @@ Constrained rows expect no relocation by default. Set `"relocation": {"kind": 10
 require an SDA21 relocation to the word for `120.f`, regardless of the generated symbol name. Omit `data_word`
 to check the relocation kind alone. The evaluator reads literal data from the relocation's section and addend
 when the data section has no relocations of its own.
-Unresolved data, unsupported register decoding and multiple occurrences are indeterminate.
+Unresolved data or unsupported register decoding can leave a location indeterminate.
 
 Use `observations.candidate.<check>.evaluation` and the per-window offsets to inspect partial progress.
 The [Prime Water case](source-search-prime-water.md) uses independent checks for the saved registers and

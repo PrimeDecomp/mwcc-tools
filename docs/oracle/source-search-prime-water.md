@@ -3,7 +3,7 @@
 The test uses Prime USA v1.088 (`GM8E01_00`), native GC/1.3.2 and the unit's Ninja flags. Both scratch
 variants use initialized `allClear` and `allIntersect` and declare `k` and `l` in their loops. The reference
 variant changes `float mag = 2.f * zDiff + gkFluidMaxCrest;` to `const float& mag = ...`.
-[December 1 Water research](https://collab.decomp.dev/projects/prime/docs/research/CScriptWater-phantom-20261201.md)
+The instruction offsets, register numbers, and generated names below come from that build.
 
 | Candidate | Saved register assignments | Two clamp arms | Instructions |
 | --- | --- | --- | --- |
@@ -58,18 +58,21 @@ same query returned one hit and `source_index.verify` confirmed it in a fresh na
 An explicit verified symbol correspondence would let the index accept
 the extracted retail object under its exact-match gate.
 
-The December 1 Hud edit also reproduced a 786-instruction, 100% objdiff match. In the retained capture,
-the second `mLights` read becomes the same CSE load `LWZ v69,v32,828`. The `MR v141,v69` copy is
+In `CSamusHud::UpdateHudDynamicLights`, keep `CActorLights& lights = *mLights;` and change the next call
+from `lights.SetFindShadowLight(false)` to `mLights->SetFindShadowLight(false)`. This reproduced a
+786-instruction, 100% objdiff match. In the retained capture, common subexpression elimination turns the
+two `mLights` reads into one load, `LWZ v69,v32,828`. The `MR v141,v69` copy is
 present at allocation input. Node v141 retains its interference after coalescing into v69, and its
 copy instruction is gone at `ra.after`. The index exposes coalescing records from supported captures
 and can query copies of promoted scalar-array elements. A generic copy query would need a selector
 joining an ordinary CSE/register copy to its allocation graph and post-allocation instruction fate.
-[December 1 Hud research](https://collab.decomp.dev/projects/prime/docs/research/CSamusHud-UpdateHudDynamicLights-graph-20261201.md)
 
 ## Reproduce
 
 Build `mwcc-tools` and use a GC/1.3.2 [native oracle](producer.md) with its stock executable. Generate the
 plans from the configured Prime checkout. These PowerShell commands make their writes under the output directory.
+The generator resolves the source path from the unit's working directory. `unit.load` already supplies absolute
+paths for that directory and the retail object.
 
 ```powershell
 $cli = (Resolve-Path target/debug/mwcc-tools.exe).Path
@@ -112,3 +115,10 @@ Keep the same shell environment from capture through verification so that the en
 & $cli call source_index.query "query=$work/doll-query.json" "index=$work/index"
 & $cli call source_index.verify "query=$work/doll-query.json" "index=$work/index" id=ENTRY_ID "output=$work/verified" seconds=240
 ```
+
+## Research notes
+
+The original December 1 notes provide additional history for the two experiments.
+
+- [Water clipping](https://collab.decomp.dev/projects/prime/docs/research/CScriptWater-phantom-20261201.md)
+- [Hud dynamic lights](https://collab.decomp.dev/projects/prime/docs/research/CSamusHud-UpdateHudDynamicLights-graph-20261201.md)

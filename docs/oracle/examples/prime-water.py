@@ -16,8 +16,10 @@ MAG = "float mag = 2.f * zDiff + gkFluidMaxCrest;"
 def load_unit(cli, prime, unit):
     args = [cli, "call", "unit.load", f"unit=main/{unit}", "--project", str(prime)]
     entry = json.loads(subprocess.check_output(args))["unit"]
-    if "GM8E01_00" not in Path(entry["target_path"]).parts or entry["version"] != VERSION:
+    target = entry["target_path"]
+    if not target or "GM8E01_00" not in Path(target).parts or entry["version"] != VERSION:
         raise ValueError(f"{unit} must use GM8E01_00 and GC/1.3.2")
+    entry["source"] = (Path(entry["directory"]) / entry["source"].replace("\\", "/")).resolve()
     return entry
 
 
@@ -95,9 +97,9 @@ def main():
     water = load_unit(args.cli, prime, "MetroidPrime/ScriptObjects/CScriptWater")
     doll = load_unit(args.cli, prime, "MetroidPrime/CGameCubeDoll")
     out.mkdir(parents=True, exist_ok=True)
-    ordinary = out / "ordinary" / Path(water["source"]).name
+    ordinary = out / "ordinary" / water["source"].name
     ordinary.parent.mkdir(exist_ok=True)
-    ordinary.write_bytes(ordinary_declarations((prime / water["source"]).read_bytes()))
+    ordinary.write_bytes(ordinary_declarations(water["source"].read_bytes()))
 
     # BGE with a +12 displacement, allowing a different CR field.
     branch = {"word": 0x4080000C, "mask": 0xFFE3FFFF}
