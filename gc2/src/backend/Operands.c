@@ -24,8 +24,19 @@ Float one_point_zero_single = {0x3F800000, 0};
 Float int_to_float_cc = {0x43300000, 0x80000000};
 Float uns_to_float_cc = {0x43300000, 0};
 
+#if VERSION == VERSION_WII_1_0RC1
 static void emit_load_immediate(short reg, short hiReg, SInt32 value) {
     if (!FITS_IN_SHORT(value)) {
+#else
+void load_immediate(short reg, SInt32 value) {
+    short hiReg = reg;
+
+    if (!FITS_IN_SHORT(value)) {
+        if (copts.optimizationlevel > 1 && LOW_PART(value)) {
+            SInt32 newReg = ALLOC_GPR();
+            hiReg = newReg;
+        }
+#endif
         emitpcode(PC_LIS, hiReg, 0, (short)HIGH_PART(value));
         if (LOW_PART(value)) {
             emitpcode(PC_ADDI, reg, hiReg, 0, LOW_PART(value));
@@ -33,6 +44,7 @@ static void emit_load_immediate(short reg, short hiReg, SInt32 value) {
     } else {
         emitpcode(PC_LI, reg, value);
     }
+#if VERSION == VERSION_WII_1_0RC1
 }
 
 void load_immediate(short reg, SInt32 value) {
@@ -41,6 +53,7 @@ void load_immediate(short reg, SInt32 value) {
         hiReg = ALLOC_GPR();
     }
     emit_load_immediate(reg, hiReg, value);
+#endif
 }
 
 #if VERSION == VERSION_WII_1_0RC1
@@ -441,11 +454,13 @@ void combine(Operand* opA, Operand* opB, short output_reg, Operand* opOut) {
                 if (reg != -1) {
                     opOut->reg = reg;
                 } else
-#endif
                 {
+#endif
                     opOut->reg = output_reg ? output_reg : ALLOC_GPR();
                     add_immediate(opOut->reg, opB->reg, opB->object, opB->immOffset);
+#if VERSION == VERSION_WII_1_0RC1
                 }
+#endif
                 opB->optype = OpndType_GPR;
                 opB->reg = opOut->reg;
                 swapOp = opA;
@@ -502,7 +517,11 @@ void combine(Operand* opA, Operand* opB, short output_reg, Operand* opOut) {
                 );
                 if (LOW_PART(opA->immediate)) {
                     emitpcode(
+#if VERSION == VERSION_WII_1_0RC1
                         PC_ADDI, opOut->regOffset, high_reg, 0, LOW_PART(opA->immediate)
+#else
+                        PC_ADDI, opOut->regOffset, opOut->regOffset, 0, LOW_PART(opA->immediate)
+#endif
                     );
                 }
             }
@@ -916,12 +935,17 @@ void coerce_to_register_pair(Operand* op, Type* type, short output_reg, short ou
             reg = output_reg ? output_reg : ALLOC_GPR();
             regHi = output_regHi ? output_regHi : ALLOC_GPR();
 #if VERSION != VERSION_WII_1_0RC1
-            tmp1 = reg;
+            emitpcode(PC_ADD, reg, op->reg, op->regOffset);
+            load_store_register(PC_LWZ, regHi, reg, NULL, high_offset);
+            setpcodeflags(op->flags);
+            load_store_register(PC_LWZ, reg, reg, NULL, low_offset);
 #endif
+#if VERSION == VERSION_WII_1_0RC1
             emitpcode(PC_ADD, tmp1, op->reg, op->regOffset);
             load_store_register(PC_LWZ, regHi, tmp1, NULL, high_offset);
             setpcodeflags(op->flags);
             load_store_register(PC_LWZ, reg, tmp1, NULL, low_offset);
+#endif
             setpcodeflags(op->flags);
             break;
         default:
@@ -1396,11 +1420,13 @@ void convert_integer_to_floating(Operand* op, Boolean is_single, short output_re
 
 #if VERSION == VERSION_WII_1_0RC1
     if (!reuse_float_conversion_slots)
-#endif
     {
+#endif
         emitpcode(PC_LIS, word_reg = ALLOC_GPR(), 0, 0x4330);
         load_store_register(PC_STW, word_reg, temp_op.reg, temp_op.object, high_offset);
+#if VERSION == VERSION_WII_1_0RC1
     }
+#endif
 
     load_store_register(
         PC_LFD, work_reg = ALLOC_FPR(), temp_op.reg, temp_op.object, 0
@@ -1444,11 +1470,13 @@ void convert_unsigned_to_floating(Operand* op, Boolean is_single, short output_r
 
 #if VERSION == VERSION_WII_1_0RC1
     if (!reuse_float_conversion_slots)
-#endif
     {
+#endif
         emitpcode(PC_LIS, word_reg = ALLOC_GPR(), 0, 0x4330);
         load_store_register(PC_STW, word_reg, temp_op.reg, temp_op.object, high_offset);
+#if VERSION == VERSION_WII_1_0RC1
     }
+#endif
 
     load_store_register(
         PC_LFD, work_reg = ALLOC_FPR(), temp_op.reg, temp_op.object, 0

@@ -105,11 +105,19 @@ static int isconstantoperand(PCodeArg* op, SInt16* resultValue) {
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static int isuint16constantoperand(PCodeArg* op, short loadOpcode, SInt16* resultValue) {
+#else
+static int isuint16constantoperand(PCodeArg* op, SInt16* resultValue) {
+#endif
     PCode* instr;
 
     if ((instr = defininginstruction[op->data.reg.reg]) &&
+#if VERSION == VERSION_WII_1_0RC1
         instr->op == loadOpcode &&
+#else
+        instr->op == PC_LI &&
+#endif
         instr->args[1].kind == PCOp_IMMEDIATE &&
         FITS_IN_USHORT(instr->args[1].data.imm.value)) {
         *resultValue = instr->args[1].data.imm.value;
@@ -319,6 +327,7 @@ static int isunsignedloadoperand(PCodeArg* op) {
     return 0;
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static UInt32 rlwinm_mask(const PCode* instr) {
     SInt32 first = instr->args[3].data.imm.value;
     SInt32 last = instr->args[4].data.imm.value;
@@ -326,6 +335,7 @@ static UInt32 rlwinm_mask(const PCode* instr) {
     UInt32 through_last = last >= 31 ? 0xFFFFFFFFU : ~(0xFFFFFFFFU >> (last + 1));
     return first <= last ? from_first & through_last : from_first | through_last;
 }
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
 static Boolean propagate_rlwinm_constant(PCode* instr, SInt16 input) {
@@ -348,8 +358,30 @@ static Boolean propagate_rlwinm_constant(PCode* instr, SInt16 input) {
 static int ismaskedoperand(PCodeArg* op, UInt32* resultMask) {
     PCode* instr;
 
+#if VERSION == VERSION_WII_1_0RC1
     if ((instr = defininginstruction[op->data.reg.reg]) && instr->op == PC_RLWINM) {
         *resultMask = rlwinm_mask(instr);
+#else
+    UInt32 mask;
+
+    if ((instr = defininginstruction[op->data.reg.reg]) && instr->op == PC_RLWINM) {
+        if (instr->args[3].data.imm.value <= instr->args[4].data.imm.value) {
+            mask = ((instr->args[3].data.imm.value > 31)
+                        ? 0
+                        : (0xFFFFFFFFU >> instr->args[3].data.imm.value)) &
+                ~(((instr->args[4].data.imm.value + 1) > 31)
+                      ? 0
+                      : (0xFFFFFFFFU >> (instr->args[4].data.imm.value + 1)));
+        } else {
+            mask = ((instr->args[3].data.imm.value > 31)
+                        ? 0
+                        : (0xFFFFFFFFU >> instr->args[3].data.imm.value)) |
+                ~(((instr->args[4].data.imm.value + 1) > 31)
+                      ? 0
+                      : (0xFFFFFFFFU >> (instr->args[4].data.imm.value + 1)));
+        }
+        *resultMask = mask;
+#endif
         return TRUE;
     }
 
@@ -474,7 +506,26 @@ static void propagateconstantstoblock(PCodeBlock* block) {
                     }
 
                     if (ismaskedoperand(&instr->args[1], &mask)) {
+#if VERSION == VERSION_WII_1_0RC1
                         if (mask == (mask & rlwinm_mask(instr))) {
+#else
+                        if (instr->args[3].data.imm.value <= instr->args[4].data.imm.value) {
+                            loadSize = ((instr->args[3].data.imm.value > 31)
+                                            ? 0
+                                            : (0xFFFFFFFFU >> instr->args[3].data.imm.value)) &
+                                ~(((instr->args[4].data.imm.value + 1) > 31)
+                                      ? 0
+                                      : (0xFFFFFFFFU >> (instr->args[4].data.imm.value + 1)));
+                        } else {
+                            loadSize = ((instr->args[3].data.imm.value > 31)
+                                            ? 0
+                                            : (0xFFFFFFFFU >> instr->args[3].data.imm.value)) |
+                                ~(((instr->args[4].data.imm.value + 1) > 31)
+                                      ? 0
+                                      : (0xFFFFFFFFU >> (instr->args[4].data.imm.value + 1)));
+                        }
+                        if (mask == (mask & loadSize)) {
+#endif
                             change_opcode(instr, PC_MR);
                             change_num_operands(instr, 2);
                             changed = propagatedconstants = TRUE;
@@ -649,7 +700,11 @@ static void propagateconstantstoblock(PCodeBlock* block) {
 
                 immAddend = value1 = 0;
                 if (isconstantoperand(&instr->args[2], &value1)) {
+#if VERSION == VERSION_WII_1_0RC1
                     if (isuint16constantoperand(&instr->args[2], PC_LI, &valueU16)) {
+#else
+                    if (isuint16constantoperand(&instr->args[2], &valueU16)) {
+#endif
                         if (valueU16 != 0) {
                             change_opcode(instr, PC_ORI);
                             instr->args[2].kind = PCOp_IMMEDIATE;
@@ -678,7 +733,11 @@ static void propagateconstantstoblock(PCodeBlock* block) {
                         instr->args[1].data.imm.obj = NULL;
                         change_num_operands(instr, 2);
                         changed = propagatedconstants = TRUE;
+#if VERSION == VERSION_WII_1_0RC1
                     } else if (isuint16constantoperand(&instr->args[1], PC_LI, &valueU16)) {
+#else
+                    } else if (isuint16constantoperand(&instr->args[1], &valueU16)) {
+#endif
                         if (valueU16 != 0) {
                             change_opcode(instr, PC_ORI);
                             instr->args[1] = instr->args[2];

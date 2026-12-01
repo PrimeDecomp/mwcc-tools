@@ -7,7 +7,11 @@
 extern "C" {
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 extern void peepholeoptimizeforward(Object* func, Boolean removeArgumentExtensions);
+#else
+extern void peepholeoptimizeforward(Object* func);
+#endif
 #if VERSION == VERSION_WII_1_0RC1
 extern void eliminatedeadpcode(Object* func, Boolean fixed_point);
 extern void peepholeoptimizeearly(Object* func);

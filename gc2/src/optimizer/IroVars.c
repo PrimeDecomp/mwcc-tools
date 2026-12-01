@@ -303,27 +303,46 @@ void ResetVars(void) {
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static void IRO_HandleExceptionActions(IROLinear* linear, Boolean create) {
     ExceptionAction* action;
     /* RC1 unwind actions can read pointer and condition values from registers. */
     const Boolean allowPointerRegister = VERSION == VERSION_WII_1_0RC1;
+#else
+static void IRO_HandleExceptionActions(IROLinear* linear) {
+    ExceptionAction* action;
+#endif
 
     for (action = linear->stmt->dobjstack; action; action = action->prev) {
         switch (action->type) {
             case EAT_DESTROYLOCAL:
+#if VERSION == VERSION_WII_1_0RC1
                 IRO_FindVar(action->data.destroy_local.local, create, FALSE);
+#else
+                IRO_FindVar(action->data.destroy_local.local, TRUE, FALSE);
+#endif
                 break;
             case EAT_DESTROYLOCALCOND:
-                IRO_FindVar(action->data.destroy_local_cond.local, create, FALSE);
 #if VERSION == VERSION_WII_1_0RC1
+                IRO_FindVar(action->data.destroy_local_cond.local, create, FALSE);
                 IRO_FindVar(action->data.destroy_local_cond.cond, create, TRUE);
+#else
+                IRO_FindVar(action->data.destroy_local_cond.local, TRUE, FALSE);
 #endif
                 break;
             case EAT_DESTROYLOCALOFFSET:
+#if VERSION == VERSION_WII_1_0RC1
                 IRO_FindVar(action->data.destroy_local_offset.local, create, FALSE);
+#else
+                IRO_FindVar(action->data.destroy_local_offset.local, TRUE, FALSE);
+#endif
                 break;
             case EAT_DESTROYLOCALARRAY:
+#if VERSION == VERSION_WII_1_0RC1
                 IRO_FindVar(action->data.destroy_local_array.localarray, create, FALSE);
+#else
+                IRO_FindVar(action->data.destroy_local_array.localarray, TRUE, FALSE);
+#endif
                 break;
 #if VERSION == VERSION_WII_1_0RC1
             case EAT_DESTROYLOCALPOINTER:
@@ -336,19 +355,30 @@ static void IRO_HandleExceptionActions(IROLinear* linear, Boolean create) {
                 break;
 #endif
             case EAT_DESTROYMEMBER:
+#if VERSION == VERSION_WII_1_0RC1
                 IRO_FindVar(action->data.destroy_member.objectptr, create, allowPointerRegister);
                 break;
             case EAT_DESTROYBASE:
                 IRO_FindVar(action->data.destroy_base.objectptr, create, allowPointerRegister);
+#else
+            case EAT_DESTROYBASE:
+                IRO_FindVar(action->data.destroy_member.objectptr, TRUE, FALSE);
+#endif
                 break;
             case EAT_DESTROYMEMBERCOND:
-                IRO_FindVar(action->data.destroy_member_cond.objectptr, create, allowPointerRegister);
 #if VERSION == VERSION_WII_1_0RC1
+                IRO_FindVar(action->data.destroy_member_cond.objectptr, create, allowPointerRegister);
                 IRO_FindVar(action->data.destroy_member_cond.cond, create, TRUE);
+#else
+                IRO_FindVar(action->data.destroy_member_cond.objectptr, TRUE, FALSE);
 #endif
                 break;
             case EAT_DESTROYMEMBERARRAY:
+#if VERSION == VERSION_WII_1_0RC1
                 IRO_FindVar(action->data.destroy_member_array.objectptr, create, allowPointerRegister);
+#else
+                IRO_FindVar(action->data.destroy_member_array.objectptr, TRUE, FALSE);
+#endif
                 break;
 #if VERSION == VERSION_WII_1_0RC1
             case EAT_DELETEPOINTER:
@@ -365,12 +395,22 @@ static void IRO_HandleExceptionActions(IROLinear* linear, Boolean create) {
 #endif
             case EAT_CATCHBLOCK:
                 if (action->data.catch_block.catch_object) {
+#if VERSION == VERSION_WII_1_0RC1
                     IRO_FindVar(action->data.catch_block.catch_object, create, allowPointerRegister);
                 }
                 IRO_FindVar(action->data.catch_block.catch_info_object, create, FALSE);
+#else
+                    IRO_FindVar(action->data.catch_block.catch_object, TRUE, FALSE);
+                }
+                IRO_FindVar(action->data.catch_block.catch_info_object, TRUE, FALSE);
+#endif
                 break;
             case EAT_ACTIVECATCHBLOCK:
+#if VERSION == VERSION_WII_1_0RC1
                 IRO_FindVar(action->data.active_catch_block.catch_info_object, create, FALSE);
+#else
+                IRO_FindVar(action->data.active_catch_block.catch_info_object, TRUE, FALSE);
+#endif
                 break;
             default:
                 break;
@@ -378,33 +418,36 @@ static void IRO_HandleExceptionActions(IROLinear* linear, Boolean create) {
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static void BuildFunctionKillSets(void) {
     VarRecord* var;
 
     Bv_AllocVector(&IRO_FuncKills, IRO_NumVars + 1);
     Bv_SetBit(0, IRO_FuncKills);
-#if VERSION == VERSION_WII_1_0RC1
     Bv_AllocVector(&IRO_IndirectKills, IRO_NumVars + 1);
     Bv_SetBit(0, IRO_IndirectKills);
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
     for (var = IRO_FirstVar; var; var = var->next) {
         if (Inline_IsObjectData(var->object) || var->noregister) {
             Bv_SetBit(var->index, IRO_FuncKills);
-#if VERSION == VERSION_WII_1_0RC1
             Type* type = var->object->type;
             if (!CParser_IsReadOnly(type, var->object->qual) ||
                 (IS_TYPE_CLASS(type) &&
                  (CClass_Constructor(TYPE_CLASS(type)) || CClass_Destructor(TYPE_CLASS(type))))) {
                 Bv_SetBit(var->index, IRO_IndirectKills);
             }
-#endif
         }
     }
 }
+#endif
 
 void IRO_FindAllVars(void) {
     IROLinear* linear;
+#if VERSION != VERSION_WII_1_0RC1
+    VarRecord* var;
+#endif
     Object* obj;
 
     linear = IRO_FirstLinear;
@@ -421,7 +464,11 @@ void IRO_FindAllVars(void) {
             }
         } else if (linear->type == IROLinearFunccall) {
             if (linear->stmt && IRO_FunctionCallMightThrowException(linear)) {
+#if VERSION == VERSION_WII_1_0RC1
                 IRO_HandleExceptionActions(linear, TRUE);
+#else
+                IRO_HandleExceptionActions(linear);
+#endif
             }
         } else if (linear->type == IROLinearAsm) {
             IAEffects effects;
@@ -436,7 +483,19 @@ void IRO_FindAllVars(void) {
         linear = linear->next;
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     BuildFunctionKillSets();
+#else
+    var = IRO_FirstVar;
+    Bv_AllocVector(&IRO_FuncKills, IRO_NumVars + 1);
+    Bv_SetBit(0, IRO_FuncKills);
+    while (var) {
+        if (Inline_IsObjectData(var->object) || var->noregister) {
+            Bv_SetBit(var->index, IRO_FuncKills);
+        }
+        var = var->next;
+    }
+#endif
     IRO_CheckForUserBreak();
 }
 
@@ -450,6 +509,9 @@ void IRO_ZapVarPtrs(void) {
 
 void IRO_UpdateVars(void) {
     IROLinear* linear;
+#if VERSION != VERSION_WII_1_0RC1
+    VarRecord* var;
+#endif
     Object* obj;
 
     ResetVars();
@@ -464,7 +526,11 @@ void IRO_UpdateVars(void) {
             }
         } else if (linear->type == IROLinearFunccall) {
             if (linear->stmt && IRO_FunctionCallMightThrowException(linear)) {
+#if VERSION == VERSION_WII_1_0RC1
                 IRO_HandleExceptionActions(linear, VERSION != VERSION_WII_1_0RC1);
+#else
+                IRO_HandleExceptionActions(linear);
+#endif
             }
         } else if (linear->type == IROLinearAsm) {
             IAEffects effects;
@@ -480,7 +546,19 @@ void IRO_UpdateVars(void) {
         }
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     BuildFunctionKillSets();
+#else
+    var = IRO_FirstVar;
+    Bv_AllocVector(&IRO_FuncKills, IRO_NumVars + 1);
+    Bv_SetBit(0, IRO_FuncKills);
+    while (var) {
+        if (Inline_IsObjectData(var->object) || var->noregister) {
+            Bv_SetBit(var->index, IRO_FuncKills);
+        }
+        var = var->next;
+    }
+#endif
 }
 
 void IRO_AddElmToList(IROLinear* linear, IROElmList** list) {

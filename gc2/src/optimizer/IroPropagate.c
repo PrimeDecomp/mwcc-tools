@@ -218,7 +218,7 @@ static Boolean IsPropagatable(IROLinear* linear) {
 #if VERSION == VERSION_WII_1_0RC1
             if (srcObj->datatype == DLOCAL) {
 #else
-            if (!Inline_IsObjectData(srcObj)) {
+            if (!Inline_IsObjectData(linear->u.diadic.right->u.monadic->u.node->data.objref)) {
 #endif
 #if VERSION == VERSION_GC_2_0P2
                 if (obj->datatype == DLOCAL && obj->u.var.info && obj->u.var.info->noregister) {

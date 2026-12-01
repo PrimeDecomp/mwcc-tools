@@ -875,6 +875,9 @@ static ENode* CInline_CopyNodes(ENode* node) {
         switch (copy->type) {
             case ETEMPLDEP:
                 switch (copy->data.templdep.subtype) {
+#if VERSION != VERSION_WII_1_0RC1
+                    case TDE_PARAM:
+#endif
                     case TDE_SIZEOF:
                     case TDE_ALIGNOF:
 #if VERSION == VERSION_WII_1_0RC1
@@ -882,9 +885,9 @@ static ENode* CInline_CopyNodes(ENode* node) {
                             copy->data.templdep.u.typeexpr.expr =
                                 CInline_CopyNodes(copy->data.templdep.u.typeexpr.expr);
                         }
-#endif
                         break;
                     case TDE_PARAM:
+#endif
                     case TDE_QUALNAME:
                     case TDE_OBJ:
                         break;
@@ -1510,24 +1513,27 @@ static ENode* CInline_SetupArgsExpression(Object* object, CI_FuncData* data, ENo
 
     for (i = 0, var = data->locals; i < data->numlocals; i++, var++) {
 #if VERSION != VERSION_WII_1_0RC1
-        if (!var->used) {
-            local_dobjects[i] = NULL;
-            continue;
-        }
+        if (var->used) {
+            local_dobjects[i] = obj = CInline_NewLocalObject(var->type, var->qual, var->sflags, 0);
 #else
         // RC1 allocates and names the entire local list during inline expansion.
         if (savedUIDs) {
             obj = CInline_RestoreVariable(lalloc(sizeof(Object)), var, savedUIDs[data->numarguments + i]);
         } else
 #endif
+#if VERSION == VERSION_WII_1_0RC1
         {
             obj = CInline_NewLocalObject(var->type, var->qual, var->sflags, 0);
         }
         local_dobjects[i] = obj;
         // Wii RC1 keeps the address-taken flag recorded in the local's sflags.
+#endif
 #if VERSION != VERSION_WII_1_0RC1
         if (!var->unmodified) {
             obj->flags |= OBJECT_REFERENCED;
+            }
+        } else {
+            local_dobjects[i] = NULL;
         }
 #endif
     }
@@ -2261,8 +2267,12 @@ static Boolean CInline_LargeCallGrowsForSize(const ENode* call, const CI_FuncDat
 }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 static Boolean CInline_InlineFunctionCheck(ENode* call) {
     ENode* expr = call->data.funccall.funcref;
+#else
+static Boolean CInline_InlineFunctionCheck(ENode* expr) {
+#endif
     Object* object;
     SInt32 level;
 
@@ -2406,7 +2416,11 @@ static ENode* CInline_ExpandExpression(ENode* expr) {
             }
 
             if (ENODE_IS(expr->data.funccall.funcref, EOBJREF) &&
+#if VERSION == VERSION_WII_1_0RC1
                 CInline_InlineFunctionCheck(expr)) {
+#else
+                CInline_InlineFunctionCheck(expr->data.funccall.funcref)) {
+#endif
                 expr = CInline_InlineFunctionExpression(expr);
             }
             break;
@@ -3376,7 +3390,11 @@ static Statement* CInline_ExpandStatement(Statement* stmt) {
 
     if (((expr = stmt->expr)->type == EFUNCCALL || expr->type == EFUNCCALLP) &&
         ENODE_IS(expr->data.funccall.funcref, EOBJREF) &&
+#if VERSION == VERSION_WII_1_0RC1
         CInline_InlineFunctionCheck(expr)) {
+#else
+        CInline_InlineFunctionCheck(expr->data.funccall.funcref)) {
+#endif
         stmt = CInline_InlineFunctionStatement(stmt, &changed);
         if (changed) {
             any_inline_expanded = TRUE;
@@ -3716,7 +3734,9 @@ static Boolean CInline_Expand(Statement* stmt) {
                 CError_FATAL(3501);
         }
     }
+#if VERSION == VERSION_WII_1_0RC1
     return expanded;
+#endif
 }
 
 SInt16 CInline_GetStatementNumber(Statement* first, Statement* stmt) {
@@ -4113,19 +4133,19 @@ void CInline_PackIFunctionData(CI_FuncData* funcdata, Statement* stmt, Object* o
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static void CInline_RestoreVariableToken(Object* object, const CI_FuncData* body, int index) {
     TStreamElement* token = &object->u.var.info->deftoken;
-#if VERSION == VERSION_WII_1_0RC1
     if ((body->flags & CI_HasSavedVariableTokens) && body->saved_variable_tokens[index].tokenfile) {
         *token = body->saved_variable_tokens[index];
         return;
     }
-#endif
     if (body->fileoffset.file) {
         token->tokenfile = body->fileoffset.file;
         token->tokenoffset = body->functionbodyoffset;
     }
 }
+#endif
 
 void CInline_UnpackIFunctionData(Object* object, CI_FuncData* funcdata, Statement* firstStmt) {
     Object* obj;
@@ -4155,13 +4175,15 @@ void CInline_UnpackIFunctionData(Object* object, CI_FuncData* funcdata, Statemen
         }
 
         obj = galloc(sizeof(Object));
+#if VERSION != VERSION_WII_1_0RC1
+        memclrw(obj, sizeof(Object));
+#endif
         last->object = obj;
         last->next = NULL;
 
 #if VERSION == VERSION_WII_1_0RC1
         CInline_RestoreVariable(obj, var, savedUIDs ? savedUIDs[i] : 0);
 #else
-        memclrw(obj, sizeof(Object));
         obj->otype = OT_OBJECT;
         obj->access = ACCESSPUBLIC;
         obj->datatype = DLOCAL;
@@ -4172,7 +4194,14 @@ void CInline_UnpackIFunctionData(Object* object, CI_FuncData* funcdata, Statemen
         CFunc_SetupLocalVarInfo(obj);
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
         CInline_RestoreVariableToken(obj, funcdata, i);
+#else
+        if (funcdata->fileoffset.file) {
+            obj->u.var.info->deftoken.tokenfile = funcdata->fileoffset.file;
+            obj->u.var.info->deftoken.tokenoffset = funcdata->functionbodyoffset;
+        }
+#endif
     }
 
     for (i = 0, var = funcdata->locals; i < funcdata->numlocals; i++, var++) {
@@ -4185,13 +4214,15 @@ void CInline_UnpackIFunctionData(Object* object, CI_FuncData* funcdata, Statemen
         }
 
         obj = galloc(sizeof(Object));
+#if VERSION != VERSION_WII_1_0RC1
+        memclrw(obj, sizeof(Object));
+#endif
         last->object = obj;
         last->next = NULL;
 
 #if VERSION == VERSION_WII_1_0RC1
         CInline_RestoreVariable(obj, var, savedUIDs ? savedUIDs[funcdata->numarguments + i] : 0);
 #else
-        memclrw(obj, sizeof(Object));
         obj->otype = OT_OBJECT;
         obj->access = ACCESSPUBLIC;
         obj->datatype = DLOCAL;
@@ -4202,7 +4233,14 @@ void CInline_UnpackIFunctionData(Object* object, CI_FuncData* funcdata, Statemen
         CFunc_SetupLocalVarInfo(obj);
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
         CInline_RestoreVariableToken(obj, funcdata, funcdata->numarguments + i);
+#else
+        if (funcdata->fileoffset.file) {
+            obj->u.var.info->deftoken.tokenfile = funcdata->fileoffset.file;
+            obj->u.var.info->deftoken.tokenoffset = funcdata->functionbodyoffset;
+        }
+#endif
     }
 
     enode_idtrans = NULL;
@@ -4602,14 +4640,17 @@ static void CInline_AddFRefList_Object(Object* object) {
     }
 #endif
     if (!(object->datatype == DFUNC || object->datatype == DVFUNC) ||
+#if VERSION == VERSION_WII_1_0RC1
         IS_TEMPL_FUNC(object->type)) {
         return;
     }
     if ((object->flags & OBJECT_DEFINED)
-#if VERSION == VERSION_WII_1_0RC1
         && !(CMid_InIPA() && (object->qual & Q_INLINE) && object->u.func.u.ifuncdata)
-#endif
     ) {
+#else
+        (object->flags & OBJECT_DEFINED) ||
+        IS_TEMPL_FUNC(object->type)) {
+#endif
         return;
     }
 
@@ -5439,16 +5480,20 @@ Boolean CInline_GenerateDeferredFuncs(void) {
             cinline_gendeps = FALSE;
             return TRUE;
         } else {
-            CI_Export** exports = &cinline_exportlist;
 #if VERSION == VERSION_WII_1_0RC1
+            CI_Export** exports = &cinline_exportlist;
             // Finish waiting definitions before exporting instances materialized by their references.
             if (cinline_templateexports && (!*exports || !(*exports)->fromDefinition)) {
                 exports = &cinline_templateexports;
             }
-#endif
             if (*exports && !copts.defer_codegen) {
                 export = *exports;
                 *exports = export->next;
+#else
+            if (cinline_exportlist && !copts.defer_codegen) {
+                export = cinline_exportlist;
+                cinline_exportlist = export->next;
+#endif
                 CMach_GetBackEndOptions(&saveOptions);
 #if VERSION == VERSION_WII_1_0RC1
                 set_packed_function_options(export->funcdata);

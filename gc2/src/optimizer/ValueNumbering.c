@@ -475,11 +475,20 @@ static void addavailablevalue(PCode* pcode) {
     av->next = opvalue[pcode->op], opvalue[pcode->op] = av;
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static int machinespecific_isCSEop(PCode* pcode, int aggressive) {
     if (PCODE_FLAG_SET_F(pcode) &
         (fIsVolatile | fSideEffects | fOverflow | fSetsCarry | fRecordBit)) {
         return FALSE;
     }
+#else
+static int isCSEop(PCode* pcode) {
+    PCodeArg* baseOp;
+    PCodeArg* op;
+    int i;
+
+    baseOp = &pcode->args[0];
+#endif
 
     switch (pcode->op) {
         case PC_CMPI:
@@ -488,20 +497,15 @@ static int machinespecific_isCSEop(PCode* pcode, int aggressive) {
         case PC_CMPL:
         case PC_FCMPU:
         case PC_FCMPO:
+#if VERSION == VERSION_WII_1_0RC1
             return aggressive != 0;
         case PC_LIS:
-#if VERSION == VERSION_WII_1_0RC1
             if (pcode->args[1].kind == PCOp_MEMORY) {
                 return TRUE;
             }
-#endif
             // fall through
         case PC_LI: {
-#if VERSION == VERSION_WII_1_0RC1
             int first = first_temporary_register[RegClass_GPR];
-#else
-            int first = first_fe_temporary_register[RegClass_GPR];
-#endif
             int dest = pcode->args[0].data.reg.reg;
             return aggressive && dest >= first && dest <= last_temporary_register[RegClass_GPR];
         }
@@ -516,10 +520,33 @@ static int isCSEop(PCode* pcode) {
     int i;
 
     if (!machinespecific_isCSEop(pcode, moreaggressiveoptimization)) {
+#else
+            if (!moreaggressiveoptimization) {
+#endif
         return FALSE;
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     baseOp = &pcode->args[0];
+#else
+            break;
+        case PC_LI:
+        case PC_LIS:
+            if (!moreaggressiveoptimization) {
+                return FALSE;
+            }
+            if (pcode->args[0].data.reg.reg < first_fe_temporary_register[RegClass_GPR] ||
+                pcode->args[0].data.reg.reg > last_temporary_register[RegClass_GPR]) {
+                return FALSE;
+            }
+            break;
+    }
+
+    if (PCODE_FLAG_SET_F(pcode) &
+        (fIsVolatile | fSideEffects | fOverflow | fSetsCarry | fRecordBit)) {
+        return FALSE;
+    }
+#endif
     for (i = 0, op = &pcode->args[0]; i < pcode->argCount; i++, op++) {
         if (op != baseOp &&
             op->kind == baseOp->kind &&

@@ -2267,17 +2267,17 @@ static void* typeTable[] = {
 
 int is_intrinsic_function_call(ENode* funccall) {
     ENode* funcref = funccall->data.funccall.funcref;
-    if (!ENODE_IS(funcref, EOBJREF) || funcref->data.objref->datatype != DFUNC) {
-        return FALSE;
-    }
-    Object* object = funcref->data.objref;
 #if VERSION == VERSION_WII_1_0RC1
-    if (object == clear_func || object == copy_func ||
-        object == vla_alloc_func || object == vla_free_func) {
-        return TRUE;
+    if (ENODE_IS(funcref, EOBJREF) && funcref->data.objref->datatype == DFUNC) {
+        Object* object = funcref->data.objref;
+        if (object == clear_func || object == copy_func ||
+            object == vla_alloc_func || object == vla_free_func) {
+            return TRUE;
+        }
     }
 #endif
-    return (TYPE_FUNC(object->type)->flags & FUNC_INTRINSIC) != 0;
+    return ENODE_IS(funcref, EOBJREF) && funcref->data.objref->datatype == DFUNC &&
+        (TYPE_FUNC(funcref->data.objref->type)->flags & FUNC_INTRINSIC);
 }
 
 #if VERSION == VERSION_WII_1_0RC1

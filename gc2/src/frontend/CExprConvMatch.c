@@ -1493,6 +1493,7 @@ static ENode* CExpr_ClassReferenceConversion(
     return NULL;
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static ENode* CExpr_TryBindReference(
     ENode* expr, Type* type2, UInt32 qual2, Boolean allowClassRValue
 ) {
@@ -1500,6 +1501,16 @@ static ENode* CExpr_TryBindReference(
 
     if (CExpr_IsLValue(expr) ||
         (allowClassRValue && IS_TYPE_CLASS(type2) && IS_TYPE_CLASS(expr->rtype))) {
+#else
+static ENode* CExpr_BindToReference(ENode* expr, Type* type2, UInt32 qual2) {
+    UInt32 cv;
+    int refcompat;
+    ENode* converted;
+
+    cv = CParser_GetCVTypeQualifiers(type2, qual2);
+
+    if (CExpr_IsLValue(expr)) {
+#endif
         if ((refcompat =
                  CExpr_IsReferenceCompatible(type2, qual2, expr->rtype, ENODE_QUALS(expr))) > 0) {
             if (refcompat == 2) {
@@ -1508,16 +1519,33 @@ static ENode* CExpr_TryBindReference(
             }
             return getnodeaddress(expr, FALSE);
         }
+#if VERSION == VERSION_WII_1_0RC1
     }
 
     if (IS_TYPE_CLASS(expr->rtype)) {
         ENode* converted = CExpr_UserConversion(expr, type2, qual2, NULL, TRUE, FALSE, TRUE);
         if (converted) {
             return getnodeaddress(converted, FALSE);
+#else
+    } else if (IS_TYPE_CLASS(type2) && IS_TYPE_CLASS(expr->rtype)) {
+        if ((refcompat =
+                 CExpr_IsReferenceCompatible(type2, qual2, expr->rtype, ENODE_QUALS(expr))) > 0) {
+            if (refcompat == 2) {
+                expr = CExpr_DerivedToBase(expr, type2, qual2, TRUE, FALSE, TRUE);
+            }
+            return getnodeaddress(expr, FALSE);
+#endif
         }
     }
+#if VERSION == VERSION_WII_1_0RC1
     return NULL;
 }
+#else
+    if (IS_TYPE_CLASS(expr->rtype)) {
+        if ((converted = CExpr_UserConversion(expr, type2, qual2, NULL, TRUE, FALSE, TRUE))) {
+            return getnodeaddress(converted, FALSE);
+        }
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
 ENode* CExpr_DirectBindToReference(ENode* expr, Type* reference, UInt32 qual) {
@@ -1549,11 +1577,13 @@ ENode* CExpr_DirectBindToReference(ENode* expr, Type* reference, UInt32 qual) {
 }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 static ENode* CExpr_BindToReference(ENode* expr, Type* type2, UInt32 qual2) {
     UInt32 cv = CParser_GetCVTypeQualifiers(type2, qual2);
     ENode* address = CExpr_TryBindReference(expr, type2, qual2, TRUE);
     if (address) {
         return address;
+#endif
     }
 
     if (!(cv & Q_CONST)) {

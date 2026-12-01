@@ -13,10 +13,10 @@ static void PPCError_GetErrorString(char* str, short code) {
 
 static void PPCError_VAErrorMessage(int code, va_list list, Boolean isTerminal, Boolean isWarning) {
     char format[256];
+#if VERSION == VERSION_WII_1_0RC1
     int messageCode = code + 10001;
 
     PPCError_GetErrorString(format, code);
-#if VERSION == VERSION_WII_1_0RC1
     if (code == PPCERR_SECTION_PERMISSION_CHANGED) {
         messageCode = 33058;
     } else if (code == PPCERR_ASM_ABSOLUTE_BRANCH_TARGET) {
@@ -26,8 +26,11 @@ static void PPCError_VAErrorMessage(int code, va_list list, Boolean isTerminal, 
     } else if (code == PPCERR_BRANCH_OUT_OF_RANGE) {
         messageCode = 33122;
     }
-#endif
     CError_ErrorMessageVA(messageCode, format, list, isTerminal, isWarning);
+#else
+    PPCError_GetErrorString(format, code);
+    CError_ErrorMessageVA(code + 10001, format, list, isTerminal, isWarning);
+#endif
 }
 
 void PPCError_Error(int code, ...) {

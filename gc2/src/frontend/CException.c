@@ -2329,7 +2329,12 @@ static void CExcept_HasFuncCallCallBack(ENode* expr) {
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static void CExcept_ScanCalls(Statement* stmt, void (*callback)(ENode*)) {
+#else
+static Boolean CExcept_CanThrowCheck(Object* func, Statement* stmt) {
+    cexcept_canthrow = FALSE;
+#endif
     for (; stmt; stmt = stmt->next) {
         switch (stmt->type) {
             case ST_NOP:
@@ -2350,18 +2355,28 @@ static void CExcept_ScanCalls(Statement* stmt, void (*callback)(ENode*)) {
             case ST_ENDCATCHDTOR:
             case ST_GOTOEXPR:
                 CExpr_SearchExprTree(
+#if VERSION == VERSION_WII_1_0RC1
                     stmt->expr, callback, 2, EFUNCCALL, EFUNCCALLP
                 );
+#else
+                    stmt->expr, CExcept_HasFuncCallCallBack, 2, EFUNCCALL, EFUNCCALLP
+                );
+                if (cexcept_canthrow) {
+                    continue;
+                }
+#endif
                 break;
             default:
                 CError_FATAL(2698);
         }
     }
+#if VERSION == VERSION_WII_1_0RC1
 }
 
 static Boolean CExcept_CanThrowCheck(Object* func, Statement* stmt) {
     cexcept_canthrow = FALSE;
     CExcept_ScanCalls(stmt, CExcept_HasFuncCallCallBack);
+#endif
 
     if (!cexcept_canthrow) {
         TYPE_FUNC(cscope_currentfunc->type)->flags |= FUNC_NOTHROW;

@@ -828,17 +828,26 @@ void IRO_ComputeAvail(void) {
     Bv_AllocVector(&IRO_VarKills, IRO_NumVars + 1);
     Bv_AllocVector(&IRO_ExprKills, IRO_NumExprs + 1);
 #if VERSION != VERSION_WII_1_0RC1
-    kills = IRO_ExprKills;
+    while (node) {
+        Bv_AllocVector(&node->in, IRO_NumExprs);
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
     while (node) {
         Bv_AllocVector(&node->in, expression_count);
+#endif
         if (node->numpred) {
             Bv_Set(node->in);
         }
+#if VERSION == VERSION_WII_1_0RC1
         Bv_AllocVector(&node->kill, expression_count);
         Bv_AllocVector(&node->gen, expression_count);
         Bv_AllocVector(&node->out, expression_count);
+#else
+        Bv_AllocVector(&node->kill, IRO_NumExprs);
+        Bv_AllocVector(&node->gen, IRO_NumExprs);
+        Bv_AllocVector(&node->out, IRO_NumExprs);
+#endif
 
         for (linear = node->first; linear; linear = linear->next) {
 #if VERSION == VERSION_WII_1_0RC1
@@ -846,14 +855,16 @@ void IRO_ComputeAvail(void) {
                 Bv_SetBit(linear->expr->cseGroup, node->gen);
             }
             IRO_GetUExprKills(linear, kills);
+            Bv_Or(kills, node->kill);
+            Bv_Minus(kills, node->gen);
 #else
             if (linear->expr) {
                 Bv_SetBit(linear->expr->index, node->gen);
             }
             IRO_GetExprKills(linear);
+            Bv_Or(IRO_ExprKills, node->kill);
+            Bv_Minus(IRO_ExprKills, node->gen);
 #endif
-            Bv_Or(kills, node->kill);
-            Bv_Minus(kills, node->gen);
             if (linear == node->last) {
                 break;
             }
@@ -874,7 +885,11 @@ void IRO_ComputeAvail(void) {
 
     IRO_CheckForUserBreak();
 
+#if VERSION == VERSION_WII_1_0RC1
     Bv_AllocVector(&bv, expression_count);
+#else
+    Bv_AllocVector(&bv, IRO_NumExprs);
+#endif
     do {
         IRONode* scan;
         changed = FALSE;

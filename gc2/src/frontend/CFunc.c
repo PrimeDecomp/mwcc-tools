@@ -533,7 +533,11 @@ FuncArg* parameter_type_list(DeclInfo* declinfo) {
             cscope_current = nspace;
 
             save_in_func_arglist = in_func_arglist;
+#if VERSION == VERSION_WII_1_0RC1
             in_func_arglist = !copts.cplusplus;
+#else
+            in_func_arglist = TRUE;
+#endif
             args = parameter_list(declinfo);
             in_func_arglist = save_in_func_arglist;
 
@@ -1301,12 +1305,16 @@ static void CFunc_NameLocalStaticDataObject(Object* obj, char* str) {
 #endif
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static void sinit_skip_initialized(void) {
+    Statement* stmt;
+
     sinit_label = newlabel();
-    Statement* stmt = CFunc_AppendStatement(ST_IFGOTO);
+    stmt = CFunc_AppendStatement(ST_IFGOTO);
     stmt->expr = create_objectnode(sinit_first_object);
     stmt->label = sinit_label;
 }
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
 void CFunc_BeginStaticInitialization(Object* owner) {
@@ -1318,6 +1326,8 @@ void CFunc_BeginStaticInitialization(Object* owner) {
 #endif
 
 static void sinit_insert_expr(ENode* expr) {
+    Statement* stmt;
+
 #if VERSION != VERSION_WII_1_0RC1
     if (!sinit_first_object) {
         sinit_first_object = CParser_NewCompilerDefDataObject();
@@ -1326,11 +1336,14 @@ static void sinit_insert_expr(ENode* expr) {
         CFunc_NameLocalStaticDataObject(sinit_first_object, "init");
         CInit_DeclareData(sinit_first_object, NULL, NULL, sinit_first_object->type->size);
 
-        sinit_skip_initialized();
+        sinit_label = newlabel();
+        stmt = CFunc_AppendStatement(ST_IFGOTO);
+        stmt->expr = create_objectnode(sinit_first_object);
+        stmt->label = sinit_label;
     }
 #endif
 
-    Statement* stmt = CFunc_AppendStatement(ST_EXPRESSION);
+    stmt = CFunc_AppendStatement(ST_EXPRESSION);
     stmt->expr = expr;
 }
 
@@ -1373,7 +1386,7 @@ static void CFunc_DefineVLASizeObjects(Type* type) {
             CError_Internal("CTemplateTools.c", 1726);
         }
         ENode* size = CExpr_ComputeTypeExprFunc(type);
-        Object* object = create_temp_object(CABI_GetSizeTType());
+        Object* object = ORACLE_TEMP(43, create_temp_object(CABI_GetSizeTType()));
         CFunc_AppendLocalDeclarationInfo(object);
         Statement* stmt = CFunc_AppendStatement(ST_EXPRESSION);
         stmt->expr = makediadicnode(
@@ -1385,7 +1398,7 @@ static void CFunc_DefineVLASizeObjects(Type* type) {
 
 static void CFunc_DefineVLA(Object* object) {
     CFunc_DefineVLASizeObjects(object->type);
-    Object* address = create_temp_object(CDecl_NewPointerType(TPTR_TARGET(object->type)));
+    Object* address = ORACLE_TEMP(44, create_temp_object(CDecl_NewPointerType(TPTR_TARGET(object->type))));
     address->name = object->name;
     // Declarations sharing a VLA typedef also share its current address binding in RC1.
     CDecl_FindVLAInfo(object->type)->addressObject = address;
@@ -3570,6 +3583,7 @@ static Object* CFunc_DeclareFuncName(char* str, HashNameNode* name) {
     return aliasobj;
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 typedef struct CFuncNameObjects {
     Object* func;
     Object* function;
@@ -3587,6 +3601,7 @@ static void CFunc_DeclareFuncNames(Object* func, CFuncNameObjects* names) {
         );
     }
 }
+#endif
 
 void CFunc_ParseFuncDef(
     Object* func,
@@ -3598,11 +3613,25 @@ void CFunc_ParseFuncDef(
 ) {
     Statement* beforebody;
     Boolean has_try;
+#if VERSION == VERSION_WII_1_0RC1
     CFuncNameObjects names = {0};
+#else
+    Object* nameobj_func;
+    Object* nameobj_FUNCTION;
+    Object* nameobj_pretty;
+#endif
     CScopeSave scope;
     Statement* laststmt;
     Statement firstStmt;
     DeclThing thing;
+#if VERSION != VERSION_WII_1_0RC1
+    char* prettyname;
+
+    nameobj_func = NULL;
+    nameobj_FUNCTION = NULL;
+    nameobj_pretty = NULL;
+    prettyname = NULL;
+#endif
 
     CError_ASSERT(3373, func->type->type == TYPEFUNC);
 
@@ -3695,7 +3724,18 @@ void CFunc_ParseFuncDef(
             has_try = FALSE;
         }
 
+#if VERSION == VERSION_WII_1_0RC1
         CFunc_DeclareFuncNames(func, &names);
+#else
+        if (func->name) {
+            nameobj_func = CFunc_DeclareFuncName(func->name->name, GetHashNameNode("__func__"));
+            nameobj_FUNCTION =
+                CFunc_DeclareFuncName(func->name->name, GetHashNameNode("__FUNCTION__"));
+            prettyname = CError_GetObjectName(func);
+            nameobj_pretty =
+                CFunc_DeclareFuncName(prettyname, GetHashNameNode("__PRETTY_FUNCTION__"));
+        }
+#endif
 
         if (!copts.cplusplus) {
             CFunc_ParseLocalDeclarationList(FALSE, FALSE, FALSE, FALSE);
@@ -3743,22 +3783,40 @@ void CFunc_ParseFuncDef(
 
         CheckCLabels();
 
+#if VERSION == VERSION_WII_1_0RC1
         if (names.func && (names.func->flags & OBJECT_USED)) {
             CInit_DeclareData(
                 names.func->u.alias.object, func->name->name, NULL, strlen(func->name->name) + 1
+#else
+        if (nameobj_func && (nameobj_func->flags & OBJECT_USED)) {
+            CInit_DeclareData(
+                nameobj_func->u.alias.object, func->name->name, NULL, strlen(func->name->name) + 1
+#endif
             );
         }
+#if VERSION == VERSION_WII_1_0RC1
         if (names.function && (names.function->flags & OBJECT_USED)) {
             CInit_DeclareData(
                 names.function->u.alias.object,
+#else
+        if (nameobj_FUNCTION && (nameobj_FUNCTION->flags & OBJECT_USED)) {
+            CInit_DeclareData(
+                nameobj_FUNCTION->u.alias.object,
+#endif
                 func->name->name,
                 NULL,
                 strlen(func->name->name) + 1
             );
         }
+#if VERSION == VERSION_WII_1_0RC1
         if (names.pretty && (names.pretty->flags & OBJECT_USED)) {
             CInit_DeclareData(
                 names.pretty->u.alias.object, names.prettyname, NULL, strlen(names.prettyname) + 1
+#else
+        if (nameobj_pretty && (nameobj_pretty->flags & OBJECT_USED)) {
+            CInit_DeclareData(
+                nameobj_pretty->u.alias.object, prettyname, NULL, strlen(prettyname) + 1
+#endif
             );
         }
 

@@ -28,7 +28,11 @@ typedef struct Offset {
 static Offset* crtti_offsets;
 static OLinkList* crtti_olinks;
 
+#if VERSION == VERSION_WII_1_0RC1
 static Object* CRTTI_GetTypeInfoObject(Type* type, UInt32 qual);
+#else
+static Object* CRTTI_ConstructTypeInfoObject(Type* type, UInt32 qual);
+#endif
 
 typedef struct RTTISubClassList {
     struct RTTISubClassList* next;
@@ -197,7 +201,11 @@ static Object* CRTTI_CreateBaseListObject(TypeClass* tclass) {
                 ref = lalloc(sizeof(OLinkList));
                 ref->next = refs;
                 refs = ref;
+#if VERSION == VERSION_WII_1_0RC1
                 ref->obj = CRTTI_GetTypeInfoObject(TYPE(scan->base), 0);
+#else
+                ref->obj = CRTTI_ConstructTypeInfoObject(TYPE(scan->base), 0);
+#endif
                 ref->offset = ((char*)work) - ((char*)buf);
                 ref->addend = 0;
                 work[1] = CTool_EndianConvertWord32(scan->voffset);
@@ -211,7 +219,11 @@ static Object* CRTTI_CreateBaseListObject(TypeClass* tclass) {
                 ref = lalloc(sizeof(OLinkList));
                 ref->next = refs;
                 refs = ref;
+#if VERSION == VERSION_WII_1_0RC1
                 ref->obj = CRTTI_GetTypeInfoObject(TYPE(scan->base), 0);
+#else
+                ref->obj = CRTTI_ConstructTypeInfoObject(TYPE(scan->base), 0);
+#endif
                 ref->offset = ((char*)work) - ((char*)buf);
                 ref->addend = 0;
                 work[1] = CTool_EndianConvertWord32(scan->voffset | 0x80000000);
@@ -221,7 +233,11 @@ static Object* CRTTI_CreateBaseListObject(TypeClass* tclass) {
                     ref = lalloc(sizeof(OLinkList));
                     ref->next = refs;
                     refs = ref;
+#if VERSION == VERSION_WII_1_0RC1
                     ref->obj = CRTTI_GetTypeInfoObject(TYPE(subclass->base), 0);
+#else
+                    ref->obj = CRTTI_ConstructTypeInfoObject(TYPE(subclass->base), 0);
+#endif
                     ref->offset = ((char*)work2) - ((char*)buf);
                     ref->addend = 0;
                     work2[1] = CTool_EndianConvertWord32(subclass->voffset);
@@ -237,9 +253,6 @@ static Object* CRTTI_CreateBaseListObject(TypeClass* tclass) {
 
 #if VERSION == VERSION_WII_1_0RC1
 void CRTTI_GenerateTypeInfoData(Object* object, Type* type, UInt32 qual) {
-#else
-static void CRTTI_GenerateTypeInfoData(Object* object, Type* type, UInt32 qual) {
-#endif
     char* name = CError_GetTypeName(type, qual, FALSE);
     Object* nameObject = CInit_DeclareString(name, strlen(name) + 1, FALSE, FALSE);
     Object* bases = IS_TYPE_CLASS(type) ? CRTTI_CreateBaseListObject(TYPE_CLASS(type)) : NULL;
@@ -264,10 +277,22 @@ static void CRTTI_GenerateTypeInfoData(Object* object, Type* type, UInt32 qual) 
 
 static Object* CRTTI_GetTypeInfoObject(Type* type, UInt32 qual) {
     HashNameNode* rttiname;
+#else
+static Object* CRTTI_ConstructTypeInfoObject(Type* type, UInt32 qual) {
+    Object* baselistobj;
+    UInt32 data[2];
+    HashNameNode* rttiname;
+    OLinkList* refs;
+    char* namestr;
+    int namelen;
+#endif
     Object* object;
     NameSpaceObjectList* list;
     TypePointer tptr_copy;
     TypeMemberPointer tmemptr_copy;
+#if VERSION != VERSION_WII_1_0RC1
+    Object* nameobj;
+#endif
 #if VERSION == VERSION_WII_1_0RC1
     CClassEntry* entry = NULL;
 #endif
@@ -309,15 +334,27 @@ static Object* CRTTI_GetTypeInfoObject(Type* type, UInt32 qual) {
 
     rttiname = CMangler_RTTIObjectName(type, qual);
     list = CScope_FindName(cscope_root, rttiname);
+#if VERSION == VERSION_WII_1_0RC1
     if (list && list->object->otype == OT_OBJECT && OBJECT(list->object)->datatype == DDATA) {
         object = OBJECT(list->object);
-#if VERSION == VERSION_WII_1_0RC1
         if (entry) {
             entry->typeInfo = object;
         }
-#endif
         return object;
     }
+#else
+    if (!list || (object = OBJECT(list->object))->otype != OT_OBJECT || object->datatype != DDATA) {
+        namestr = CError_GetTypeName(type, qual, FALSE);
+        namelen = strlen(namestr) + 1;
+        nameobj = CInit_DeclareString(namestr, namelen, FALSE, FALSE);
+
+        baselistobj = NULL;
+        if (IS_TYPE_CLASS(type)) {
+            baselistobj = CRTTI_CreateBaseListObject(TYPE_CLASS(type));
+        }
+
+        memclrw(data, sizeof(data));
+#endif
 
     object = CParser_NewCompilerDefDataObject();
     object->name = rttiname;
@@ -326,15 +363,31 @@ static Object* CRTTI_GetTypeInfoObject(Type* type, UInt32 qual) {
     object->sclass = TK_STATIC;
 #if VERSION == VERSION_WII_1_0RC1
     object->qual |= Q_IMPLICIT_WEAK;
-#endif
     CScope_AddGlobalObject(object);
-#if VERSION == VERSION_WII_1_0RC1
     if (entry) {
         entry->typeInfo = object;
         return object;
     }
-#endif
     CRTTI_GenerateTypeInfoData(object, type, qual);
+#else
+        refs = lalloc(sizeof(OLinkList));
+        refs->next = NULL;
+        refs->obj = nameobj;
+        refs->offset = 0;
+        refs->addend = 0;
+
+        if (baselistobj) {
+            refs->next = lalloc(sizeof(OLinkList));
+            refs->next->next = NULL;
+            refs->next->obj = baselistobj;
+            refs->next->offset = 4;
+            refs->next->addend = 0;
+        }
+
+        CScope_AddGlobalObject(object);
+        CInit_DeclareData(object, data, refs, object->type->size);
+    }
+#endif
     return object;
 }
 
@@ -402,7 +455,11 @@ OLinkList* CRTTI_ConstructVTableHeaders(TypeClass* tclass, void* data, OLinkList
     crtti_olinks = links;
 
     CRTTI_ConstructVTableHeader(
+#if VERSION == VERSION_WII_1_0RC1
         tclass, tclass, CRTTI_GetTypeInfoObject(TYPE(tclass), 0), data, 0, 0
+#else
+        tclass, tclass, CRTTI_ConstructTypeInfoObject(TYPE(tclass), 0), data, 0, 0
+#endif
     );
 
     return crtti_olinks;
@@ -490,7 +547,11 @@ ENode* CRTTI_ParseTypeID(void) {
         }
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     expr = create_objectrefnode(CRTTI_GetTypeInfoObject(type, qual));
+#else
+    expr = create_objectrefnode(CRTTI_ConstructTypeInfoObject(type, qual));
+#endif
     expr = makemonadicnode(expr, EINDIRECT);
     expr->rtype = typeinfoType;
     expr->flags = ENODE_FLAG_CONST;
@@ -631,12 +692,14 @@ static inline Boolean CRTTI_IsSameType(Type* a, Type* b) {
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static Boolean CRTTI_IsReferenceCastCompatible(Type* target, Type* source) {
     return CRTTI_IsSameType(target, source) ||
         (IS_TYPE_CLASS(target) && IS_TYPE_CLASS(source) &&
          (CClass_IsBaseClass(TYPE_CLASS(target), TYPE_CLASS(source), NULL, FALSE, TRUE) ||
           CClass_IsBaseClass(TYPE_CLASS(source), TYPE_CLASS(target), NULL, FALSE, TRUE)));
 }
+#endif
 
 static ENode* CRTTI_UniversalCast(ENode* expr, Type* type, UInt32 qual, UInt8 mode) {
     Boolean isSimpleCast;
@@ -659,7 +722,20 @@ static ENode* CRTTI_UniversalCast(ENode* expr, Type* type, UInt32 qual, UInt8 mo
 
         case TYPEPOINTER:
             if (TPTR_QUAL(type) & Q_REFERENCE) {
+#if VERSION == VERSION_WII_1_0RC1
                 if (mode == 2 && !CRTTI_IsReferenceCastCompatible(TPTR_TARGET(type), expr->rtype)) {
+#else
+                if (!CRTTI_IsSameType(TPTR_TARGET(type), expr->rtype) &&
+                    mode == 2 &&
+                    !(IS_TYPE_CLASS(TPTR_TARGET(type)) &&
+                      IS_TYPE_CLASS(expr->rtype) &&
+                      (CClass_IsBaseClass(
+                           TYPE_CLASS(TPTR_TARGET(type)), TYPE_CLASS(expr->rtype), NULL, FALSE, TRUE
+                       ) ||
+                       CClass_IsBaseClass(
+                           TYPE_CLASS(expr->rtype), TYPE_CLASS(TPTR_TARGET(type)), NULL, FALSE, TRUE
+                       )))) {
+#endif
                     failed = TRUE;
                 }
             } else if (IS_TYPE_POINTER_ONLY(expr->rtype)) {
@@ -761,10 +837,12 @@ static ENode* CRTTI_NewDependentCast(TemplDepSubType subtype, ENode* expr, Type*
 
 #if VERSION == VERSION_WII_1_0RC1
 ENode* CRTTI_DynamicCast(ENode* expr, Type* type, UInt32 qual) {
-#else
-static ENode* CRTTI_DynamicCast(ENode* expr, Type* type, UInt32 qual) {
-#endif
     Boolean isRef;
+#else
+ENode* CRTTI_Parse_dynamic_cast(void) {
+    Boolean isRef;
+    ENode* expr;
+#endif
     TypeClass* srcclass;
     TypeClass* destclass;
     ENode* typeinfo;
@@ -777,13 +855,33 @@ static ENode* CRTTI_DynamicCast(ENode* expr, Type* type, UInt32 qual) {
     }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
     CRTTI_ConstCastCheck(expr->rtype, expr->flags, type, qual);
     if (!IS_TYPE_POINTER_ONLY(type)) {
+#else
+    DeclInfo di;
+
+    expr = CRTTI_ParseCast(&di);
+    if (!expr) {
+        return nullnode();
+    }
+
+    if (!copts.RTTI) {
+        CError_Warning(ERR_RTTI_OPTION_DISABLED);
+    }
+
+    CRTTI_ConstCastCheck(expr->rtype, expr->flags, di.thetype, di.qual);
+    if (!IS_TYPE_POINTER_ONLY(di.thetype)) {
+#endif
         CError_Error(ERR_ILLEGAL_TYPE_CAST);
         return expr;
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     tptr = TYPE_POINTER(type);
+#else
+    tptr = TYPE_POINTER(di.thetype);
+#endif
     isRef = (tptr->qual & Q_REFERENCE) != 0;
 
     if (IS_TYPE_CLASS(tptr->target)) {
@@ -810,7 +908,11 @@ static ENode* CRTTI_DynamicCast(ENode* expr, Type* type, UInt32 qual) {
         if (destclass) {
             if (srcclass == destclass ||
                 CClass_IsBaseClass(srcclass, destclass, NULL, FALSE, TRUE)) {
+#if VERSION == VERSION_WII_1_0RC1
                 return do_typecast(expr, type, qual);
+#else
+                return do_typecast(expr, di.thetype, di.qual);
+#endif
             }
         }
 
@@ -825,7 +927,11 @@ static ENode* CRTTI_DynamicCast(ENode* expr, Type* type, UInt32 qual) {
         if (destclass) {
             if (srcclass == destclass ||
                 CClass_IsBaseClass(srcclass, destclass, NULL, FALSE, TRUE)) {
+#if VERSION == VERSION_WII_1_0RC1
                 return do_typecast(expr, type, qual);
+#else
+                return do_typecast(expr, di.thetype, di.qual);
+#endif
             }
         }
     }
@@ -846,7 +952,11 @@ static ENode* CRTTI_DynamicCast(ENode* expr, Type* type, UInt32 qual) {
     }
 
     if (destclass) {
+#if VERSION == VERSION_WII_1_0RC1
         typeinfo = create_objectrefnode(CRTTI_GetTypeInfoObject(TYPE(destclass), 0));
+#else
+        typeinfo = create_objectrefnode(CRTTI_ConstructTypeInfoObject(TYPE(destclass), 0));
+#endif
         if (destclass->sominfo) {
             CError_Error(ERR_ILLEGAL_TYPE_CAST);
             return expr;
@@ -860,7 +970,11 @@ static ENode* CRTTI_DynamicCast(ENode* expr, Type* type, UInt32 qual) {
         expr,
         intconstnode(TYPE(&stsignedlong), srcclass->vtable->offset),
         typeinfo,
+#if VERSION == VERSION_WII_1_0RC1
         create_objectrefnode(CRTTI_GetTypeInfoObject(TYPE(srcclass), 0)),
+#else
+        create_objectrefnode(CRTTI_ConstructTypeInfoObject(TYPE(srcclass), 0)),
+#endif
         intconstnode(TYPE(&stsignedshort), isRef),
         NULL
     );
@@ -870,86 +984,136 @@ static ENode* CRTTI_DynamicCast(ENode* expr, Type* type, UInt32 qual) {
         expr = makemonadicnode(expr, EINDIRECT);
         expr->rtype = TYPE(destclass);
     } else {
+#if VERSION == VERSION_WII_1_0RC1
         expr->rtype = type;
     }
     expr->flags = qual & ENODE_FLAG_QUALS;
+#else
+        expr->rtype = di.thetype;
+    }
+    expr->flags = di.qual & ENODE_FLAG_QUALS;
+#endif
     return expr;
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 ENode* CRTTI_Parse_dynamic_cast(void) {
     DeclInfo di;
     ENode* expr = CRTTI_ParseCast(&di);
+#else
+ENode* CRTTI_Parse_static_cast(void) {
+    ENode* expr;
+    DeclInfo di;
+
+    expr = CRTTI_ParseCast(&di);
+#endif
     if (!expr) {
         return nullnode();
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     if (!copts.RTTI) {
         CError_Warning(ERR_RTTI_OPTION_DISABLED);
     }
 
     return CRTTI_DynamicCast(expr, di.thetype, di.qual);
 }
+#else
+    CRTTI_ConstCastCheck(expr->rtype, expr->flags, di.thetype, di.qual);
+
+    if (IS_TYPE_REFERENCE(di.thetype)) {
+        if (IS_TYPE_CLASS(expr->rtype) && CExpr_CanImplicitlyConvert(expr, di.thetype, di.qual)) {
+            expr = CExpr_Convert(expr, di.thetype, di.qual, FALSE, TRUE);
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
 ENode* CRTTI_StaticCast(ENode* expr, Type* type, UInt32 qual) {
-#else
-static ENode* CRTTI_StaticCast(ENode* expr, Type* type, UInt32 qual) {
-#endif
-#if VERSION == VERSION_WII_1_0RC1
     ENode* dependent = CRTTI_NewDependentCast(TDE_STATIC_CAST, expr, type, qual);
     if (dependent) {
         return dependent;
     }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
     CRTTI_ConstCastCheck(expr->rtype, expr->flags, type, qual);
 
     if (IS_TYPE_REFERENCE(type)) {
-#if VERSION == VERSION_WII_1_0RC1
         if (CRTTI_IsReferenceCastCompatible(TPTR_TARGET(type), expr->rtype)) {
             return CExpr_Convert(expr, type, qual, TRUE, TRUE);
         }
-#endif
         if (IS_TYPE_CLASS(expr->rtype) && CExpr_CanImplicitlyConvert(expr, type, qual)) {
             expr = CExpr_Convert(expr, type, qual, FALSE, TRUE);
+#endif
             CError_ASSERT(959, IS_TYPE_POINTER_ONLY(expr->rtype));
 
             expr = makemonadicnode(expr, EINDIRECT);
+#if VERSION == VERSION_WII_1_0RC1
             expr->rtype = TPTR_TARGET(type);
             expr->flags = qual & ENODE_FLAG_QUALS;
+#else
+            expr->rtype = TPTR_TARGET(di.thetype);
+            expr->flags = di.qual & ENODE_FLAG_QUALS;
+#endif
             return expr;
         }
     } else {
+#if VERSION == VERSION_WII_1_0RC1
         if (CExpr_CanImplicitlyConvert(expr, type, qual)) {
             return CExpr_Convert(expr, type, qual, TRUE, TRUE);
+#else
+        if (CExpr_CanImplicitlyConvert(expr, di.thetype, di.qual)) {
+            return CExpr_Convert(expr, di.thetype, di.qual, TRUE, TRUE);
+#endif
         }
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     if (!IS_TYPE_VOID(type) &&
         !(IS_TYPE_POINTER_ONLY(expr->rtype) && IS_TYPE_VOID(TPTR_TARGET(expr->rtype)))) {
         CRTTI_IncompleteCheck(type);
+#else
+    if (!IS_TYPE_VOID(di.thetype) &&
+        !(IS_TYPE_POINTER_ONLY(expr->rtype) && IS_TYPE_VOID(TPTR_TARGET(expr->rtype)))) {
+        CRTTI_IncompleteCheck(di.thetype);
+#endif
         CRTTI_IncompleteCheck(expr->rtype);
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     return CRTTI_UniversalCast(expr, type, qual, 2);
 }
 
 ENode* CRTTI_Parse_static_cast(void) {
     DeclInfo di;
     ENode* expr = CRTTI_ParseCast(&di);
+#else
+    return CRTTI_UniversalCast(expr, di.thetype, di.qual, 2);
+}
+
+ENode* CRTTI_Parse_reinterpret_cast(void) {
+    ENode* expr;
+    Type* origtype;
+    DeclInfo di;
+
+    expr = CRTTI_ParseCast(&di);
+#endif
     if (!expr) {
         return nullnode();
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     return CRTTI_StaticCast(expr, di.thetype, di.qual);
 }
+#else
+    CRTTI_ConstCastCheck(expr->rtype, expr->flags, di.thetype, di.qual);
+
+    if (IS_TYPE_REFERENCE(di.thetype)) {
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
 ENode* CRTTI_ReinterpretCast(ENode* expr, Type* type, UInt32 qual) {
-#else
-static ENode* CRTTI_ReinterpretCast(ENode* expr, Type* type, UInt32 qual) {
-#endif
     Type* origtype;
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
     ENode* dependent = CRTTI_NewDependentCast(TDE_REINTERPRET_CAST, expr, type, qual);
@@ -958,9 +1122,11 @@ static ENode* CRTTI_ReinterpretCast(ENode* expr, Type* type, UInt32 qual) {
     }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
     CRTTI_ConstCastCheck(expr->rtype, expr->flags, type, qual);
 
     if (IS_TYPE_REFERENCE(type)) {
+#endif
         expr = CExpr_LValue(expr, FALSE, TRUE);
         if (!ENODE_IS(expr, EINDIRECT)) {
             return expr;
@@ -968,18 +1134,31 @@ static ENode* CRTTI_ReinterpretCast(ENode* expr, Type* type, UInt32 qual) {
 
         expr->data.monadic->rtype = CDecl_NewPointerType(expr->rtype);
         expr = expr->data.monadic;
+#if VERSION == VERSION_WII_1_0RC1
         origtype = type;
         type = CDecl_NewPointerType(TPTR_TARGET(type));
+#else
+        origtype = di.thetype;
+        di.thetype = CDecl_NewPointerType(TPTR_TARGET(di.thetype));
+#endif
     } else {
         origtype = NULL;
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     switch (type->type) {
+#else
+    switch (di.thetype->type) {
+#endif
         case TYPEINT:
             switch (expr->rtype->type) {
                 case TYPEMEMBERPOINTER:
                 case TYPEPOINTER:
+#if VERSION == VERSION_WII_1_0RC1
                     expr = do_typecast(expr, type, qual);
+#else
+                    expr = do_typecast(expr, di.thetype, di.qual);
+#endif
                     break;
                 default:
                     CError_Error(ERR_ILLEGAL_TYPE_CAST);
@@ -990,14 +1169,25 @@ static ENode* CRTTI_ReinterpretCast(ENode* expr, Type* type, UInt32 qual) {
                 case TYPEINT:
                 case TYPEENUM:
                     if (origtype) {
+#if VERSION == VERSION_WII_1_0RC1
                         type = origtype;
                     }
                     expr = do_typecast(expr, type, qual);
+#else
+                        di.thetype = origtype;
+                    }
+                    expr = do_typecast(expr, di.thetype, di.qual);
+#endif
                     break;
                 case TYPEPOINTER:
                     expr = makemonadicnode(expr, ETYPCON);
+#if VERSION == VERSION_WII_1_0RC1
                     expr->rtype = type;
                     expr->flags = qual & ENODE_FLAG_QUALS;
+#else
+                    expr->rtype = di.thetype;
+                    expr->flags = di.qual & ENODE_FLAG_QUALS;
+#endif
                     break;
                 default:
                     CError_Error(ERR_ILLEGAL_TYPE_CAST);
@@ -1005,21 +1195,37 @@ static ENode* CRTTI_ReinterpretCast(ENode* expr, Type* type, UInt32 qual) {
             break;
         case TYPEMEMBERPOINTER:
             if (IS_TYPE_MEMBERPOINTER(expr->rtype)) {
+#if VERSION == VERSION_WII_1_0RC1
                 if (IS_TYPE_FUNC(TYPE_MEMBER_POINTER(type)->ty1)) {
                     if (IS_TYPE_FUNC(TYPE_MEMBER_POINTER(expr->rtype)->ty1)) {
                         expr->rtype = type;
                         expr->flags = qual & ENODE_FLAG_QUALS;
+#else
+                if (IS_TYPE_FUNC(TYPE_MEMBER_POINTER(di.thetype)->ty1)) {
+                    if (IS_TYPE_FUNC(TYPE_MEMBER_POINTER(expr->rtype)->ty1)) {
+                        expr->rtype = di.thetype;
+                        expr->flags = di.qual & ENODE_FLAG_QUALS;
+#endif
                         break;
                     }
                 } else {
                     if (!IS_TYPE_FUNC(TYPE_MEMBER_POINTER(expr->rtype)->ty1)) {
+#if VERSION == VERSION_WII_1_0RC1
                         expr->rtype = type;
                         expr->flags = qual & ENODE_FLAG_QUALS;
+#else
+                        expr->rtype = di.thetype;
+                        expr->flags = di.qual & ENODE_FLAG_QUALS;
+#endif
                         break;
                     }
                 }
             }
+#if VERSION == VERSION_WII_1_0RC1
             expr = do_typecast(expr, type, qual);
+#else
+            expr = do_typecast(expr, di.thetype, di.qual);
+#endif
             break;
         default:
             CError_Error(ERR_ILLEGAL_TYPE_CAST);
@@ -1027,6 +1233,7 @@ static ENode* CRTTI_ReinterpretCast(ENode* expr, Type* type, UInt32 qual) {
 
     if (origtype && IS_TYPE_POINTER_ONLY(expr->rtype)) {
         expr = makemonadicnode(expr, EINDIRECT);
+#if VERSION == VERSION_WII_1_0RC1
         expr->rtype = TPTR_TARGET(type);
     }
 
@@ -1042,11 +1249,12 @@ ENode* CRTTI_Parse_reinterpret_cast(void) {
 
     return CRTTI_ReinterpretCast(expr, di.thetype, di.qual);
 }
+#else
+        expr->rtype = TPTR_TARGET(di.thetype);
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
 ENode* CRTTI_ConstCast(ENode* expr, Type* type, UInt32 qual) {
-#else
-static ENode* CRTTI_ConstCast(ENode* expr, Type* type, UInt32 qual) {
 #endif
 
 #if VERSION == VERSION_WII_1_0RC1
@@ -1056,6 +1264,7 @@ static ENode* CRTTI_ConstCast(ENode* expr, Type* type, UInt32 qual) {
     }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
     if (IS_TYPE_POINTER_ONLY(type)) {
         if (TPTR_QUAL(type) & Q_REFERENCE) {
             if (!iscpp_typeequal(TPTR_TARGET(type), expr->rtype)) {
@@ -1087,6 +1296,7 @@ static ENode* CRTTI_ConstCast(ENode* expr, Type* type, UInt32 qual) {
         } else {
             expr = do_typecast(expr, type, qual);
         }
+#endif
     }
 
     return expr;
@@ -1099,5 +1309,43 @@ ENode* CRTTI_Parse_const_cast(void) {
         return nullnode();
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     return CRTTI_ConstCast(expr, di.thetype, di.qual);
 }
+#else
+    if (IS_TYPE_POINTER_ONLY(di.thetype)) {
+        if (TPTR_QUAL(di.thetype) & Q_REFERENCE) {
+            if (!iscpp_typeequal(TPTR_TARGET(di.thetype), expr->rtype)) {
+                CError_Error(ERR_ILLEGAL_TYPE_CAST);
+            }
+
+            if (ENODE_IS(expr, EINDIRECT)) {
+                expr->rtype = TPTR_TARGET(di.thetype);
+                expr->flags = di.qual & ENODE_FLAG_QUALS;
+            } else {
+                CError_Error(ERR_NOT_LVALUE);
+            }
+        } else {
+            if (!iscpp_typeequal(di.thetype, expr->rtype)) {
+                CError_Error(ERR_ILLEGAL_TYPE_CAST);
+            }
+
+            expr = do_typecast(expr, di.thetype, di.qual);
+        }
+    } else if (IS_TYPE_MEMBERPOINTER(di.thetype)) {
+        if (!iscpp_typeequal(di.thetype, expr->rtype)) {
+            CError_Error(ERR_ILLEGAL_TYPE_CAST);
+        }
+
+        expr = do_typecast(expr, di.thetype, di.qual);
+    } else {
+        if (!is_typesame(di.thetype, expr->rtype)) {
+            CError_Error(ERR_ILLEGAL_TYPE_CAST);
+        } else {
+            expr = do_typecast(expr, di.thetype, di.qual);
+        }
+    }
+
+    return expr;
+}
+#endif

@@ -21,6 +21,9 @@
 void add_alias_member(Alias* parent, Alias* child);
 
 static Alias* aliases;
+#if VERSION != VERSION_WII_1_0RC1
+static Alias* set_aliases;
+#endif
 static int n_aliases;
 static int n_gathered_aliases;
 #if VERSION == VERSION_WII_1_0RC1
@@ -298,6 +301,9 @@ void initialize_aliases(void) {
     worst_case_obj.name = GetHashNameNodeExport("@worst_case@");
 
     aliases = NULL;
+#if VERSION != VERSION_WII_1_0RC1
+    set_aliases = NULL;
+#endif
     n_aliases = 0;
     n_gathered_aliases = 0;
     for (i = 0; i < AliasHashSize; i++) {
@@ -410,8 +416,7 @@ void add_alias_member(Alias* parent, Alias* child) {
         for (member = child->parents; member; member = member->nextParent) {
             add_alias_member(parent, member->child);
         }
-        return;
-    }
+    } else {
 #endif
 #if VERSION < VERSION_GC_2_5
     if (parent == worst_case_ptr && child->type == AliasType_ObjectPart) {
@@ -437,6 +442,9 @@ void add_alias_member(Alias* parent, Alias* child) {
     parent->parents = member;
     member->nextChild = child->children;
     child->children = member;
+#if VERSION != VERSION_WII_1_0RC1
+    }
+#endif
 }
 
 #if VERSION == VERSION_GC_1_3_2

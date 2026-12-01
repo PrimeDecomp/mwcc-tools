@@ -578,9 +578,12 @@ void scheduleinstructions(Boolean includePrologEpilog) {
     for (block = pcbasicblocks; block; block = block->nextBlock) {
         if (block->pcodeCount > 2 &&
 #if VERSION != VERSION_WII_1_0RC1
-            !(block->flags & fScheduled) &&
+            (includePrologEpilog || !(block->flags & (fIsProlog | fIsEpilogue))) &&
+            !(block->flags & fScheduled)) {
 #endif
+#if VERSION == VERSION_WII_1_0RC1
             (includePrologEpilog || !(block->flags & (fIsProlog | fIsEpilogue)))) {
+#endif
             scheduleblock(block);
             block->flags |= fScheduled;
         }
