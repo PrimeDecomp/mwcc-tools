@@ -492,10 +492,10 @@ void CodeGen_UpdateOptimizerOptions(void) {
     copts.commonsubs = copts.propagation = copts.optimizationlevel >= 2;
 #if VERSION == VERSION_WII_1_0RC1
     copts.deadstore = copts.optimizationlevel >= 2;
-#else
-    copts.deadstore = copts.optimizationlevel >= 3;
-#endif
     copts.loopinvariants = copts.strengthreduction = copts.lifetimes =
+#else
+    copts.loopinvariants = copts.strengthreduction = copts.lifetimes = copts.deadstore =
+#endif
         copts.unrolling = copts.vectorizeloops = copts.optimizationlevel >= 3;
     copts.multiplepasses = copts.optimizationlevel >= 4;
 #if VERSION == VERSION_WII_1_0RC1

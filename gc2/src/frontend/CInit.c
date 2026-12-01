@@ -258,7 +258,11 @@ static CInit_Initializer* CInit_ParseInitializerClause(void) {
     return init;
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static ENode* CInit_ParseInitializer(ENode* expr, TStreamElement* endToken) {
+#else
+static ENode* CInit_ParseInitializer(ENode* expr) {
+#endif
     CInt64 save_int;
     Float save_float;
     SInt32 save_size;
@@ -293,18 +297,22 @@ static ENode* CInit_ParseInitializer(ENode* expr, TStreamElement* endToken) {
                             break;
                     }
                     tk = lex();
+#if VERSION == VERSION_WII_1_0RC1
                     if (endToken) {
                         *endToken = *CPrep_CurStreamElement();
                     }
+#endif
                     CPrep_TokenStreamFlush();
                     return expr;
             }
     }
 
     expr = assignment_expression();
+#if VERSION == VERSION_WII_1_0RC1
     if (endToken) {
         *endToken = *CPrep_CurStreamElement();
     }
+#endif
     CPrep_TokenStreamFlush();
     return expr;
 }
@@ -361,7 +369,11 @@ static Stage CInit_ParseNextInit(CInit_ParseState* ps) {
                     return ps->stage;
                 }
             }
+#if VERSION == VERSION_WII_1_0RC1
             ps->expr = CInit_ParseInitializer(&ps->myexpr, endToken);
+#else
+            ps->expr = CInit_ParseInitializer(&ps->myexpr);
+#endif
             ps->stage = StageExpr;
             return ps->stage;
         case StageOpen:
@@ -420,7 +432,11 @@ static Stage CInit_ParseNextInit(CInit_ParseState* ps) {
                 return ps->stage;
             }
         default:
+#if VERSION == VERSION_WII_1_0RC1
             ps->expr = CInit_ParseInitializer(&ps->myexpr, endToken);
+#else
+            ps->expr = CInit_ParseInitializer(&ps->myexpr);
+#endif
             ps->stage = StageExpr;
             return ps->stage;
     }
@@ -1520,10 +1536,9 @@ static ENode* CInit_RegisterDtorObject(Type* type, Object* dtor, ENode* objexpr)
     return expr;
 }
 
-static void CInit_AppendLocalStaticInit(InitExprRegisterCB cb, Object* owner, ENode* expr) {
 #if VERSION == VERSION_WII_1_0RC1
+static void CInit_AppendLocalStaticInit(InitExprRegisterCB cb, Object* owner, ENode* expr) {
     CFunc_BeginStaticInitialization(owner);
-#endif
     cb(expr);
 }
 
@@ -1534,6 +1549,7 @@ static void CInit_AppendStaticInit(Object* owner, ENode* expr) {
         InitExpr_Register(expr, owner);
     }
 }
+#endif
 
 static Boolean CInit_ConstructGlobalObject(
     Object* obj, TypeClass* tclass, ENode* valueexpr, SInt32 offset, Boolean parseInit
@@ -1613,7 +1629,15 @@ static Boolean CInit_ConstructGlobalObject(
         expr = CInit_RegisterDtorObject(TYPE(tclass), dtor, expr);
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     CInit_AppendStaticInit(obj, expr);
+#else
+    if (cinit_initinfo->use_register_cb) {
+        cinit_initinfo->init_expr_register_cb(expr);
+    } else {
+        InitExpr_Register(expr, obj);
+    }
+#endif
 
     return TRUE;
 }
@@ -1878,7 +1902,11 @@ static void CInit_Bitfield(TypeBitfield* tbitfield) {
         tk = lex();
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     expr = CInit_ParseInitializer(&myexpr, NULL);
+#else
+    expr = CInit_ParseInitializer(&myexpr);
+#endif
     expr = CExpr_AssignmentPromotion(
         expr,
         IS_TYPE_ENUM(tbitfield->bitfieldtype) ? TYPE_ENUM(tbitfield->bitfieldtype)->enumtype
@@ -2237,11 +2265,19 @@ static void CInit_Type(Type* type, UInt32 qual, Boolean isTopLevel) {
         case TYPEMEMBERPOINTER:
             if (tk == '{') {
                 tk = lex();
+#if VERSION == VERSION_WII_1_0RC1
                 expr = CInit_ParseInitializer(&myexpr, NULL);
+#else
+                expr = CInit_ParseInitializer(&myexpr);
+#endif
                 expr = CExpr_AssignmentPromotion(expr, type, qual & (Q_CONST | Q_VOLATILE), TRUE);
                 CInit_CloseInitList();
             } else {
+#if VERSION == VERSION_WII_1_0RC1
                 expr = CInit_ParseInitializer(&myexpr, NULL);
+#else
+                expr = CInit_ParseInitializer(&myexpr);
+#endif
                 expr = CExpr_AssignmentPromotion(expr, type, qual & (Q_CONST | Q_VOLATILE), TRUE);
             }
             CInit_TypeExpr(type, expr);
@@ -2295,8 +2331,14 @@ static void CInit_GlobalStaticInit(Type* type, ENode* valueexpr, Boolean isClass
             cinit_initinfo->static_scalar_init = expr;
             return;
         }
-#endif
         CInit_AppendStaticInit(cinit_initinfo->obj, expr);
+#else
+        if (cinit_initinfo->use_register_cb) {
+            cinit_initinfo->init_expr_register_cb(expr);
+        } else {
+            InitExpr_Register(expr, cinit_initinfo->obj);
+        }
+#endif
     }
 }
 
@@ -2723,7 +2765,15 @@ static void CInit_InitializeClassArray(Object* obj, TypeClass* tclass, Boolean i
                     NULL
                 );
             }
+#if VERSION == VERSION_WII_1_0RC1
             CInit_AppendStaticInit(obj, expr);
+#else
+            if (cinit_initinfo->use_register_cb) {
+                cinit_initinfo->init_expr_register_cb(expr);
+            } else {
+                InitExpr_Register(expr, obj);
+            }
+#endif
         } else {
             stmt = CFunc_AppendStatement(ST_EXPRESSION);
             stmt->expr = expr;
@@ -3094,7 +3144,11 @@ static Boolean CInit_InitReference(Object* obj, Boolean isLocal) {
     SInt32 size;
 
     if (tk == '=') {
-        cinit_tempnodefunc = isLocal ? CInit_AutoTempNode : CInit_GlobalTempNode;
+        if (isLocal) {
+            cinit_tempnodefunc = CInit_AutoTempNode;
+        } else {
+            cinit_tempnodefunc = CInit_GlobalTempNode;
+        }
         tk = lex();
         expr = assignment_expression();
         expr = CExpr_AssignmentPromotion(expr, obj->type, obj->qual & Q_CV, TRUE);
@@ -3288,18 +3342,23 @@ ENode* CInit_AutoObject(Object* obj, Type* type, UInt32 qual) {
             ? funccallexpr(clear_func, obj_expr, intconstnode(CABI_GetSizeTType(), newtype->size), NULL, NULL)
             : NULL;
     } else
-#endif
     {
-#if VERSION != VERSION_WII_1_0RC1
-        if (!db.list && CInit_IsAllZero(db.buffer, db.size)) {
-            db.buffer = NULL;
-        }
-#endif
+#else
+    if (db.list || !CInit_IsAllZero(db.buffer, db.size)) {
         CInit_DeclareReadOnlyData(newobj, db.buffer, db.list, db.size);
+    } else {
+        CInit_DeclareReadOnlyData(newobj, NULL, NULL, db.size);
+    }
+#endif
+#if VERSION == VERSION_WII_1_0RC1
+        CInit_DeclareReadOnlyData(newobj, db.buffer, db.list, db.size);
+#endif
         indirect_expr = makemonadicnode(obj_expr, EINDIRECT);
         indirect_expr->rtype = newtype;
         expr = makediadicnode(indirect_expr, create_objectnode(newobj), EASS);
+#if VERSION == VERSION_WII_1_0RC1
     }
+#endif
 
     for (entry = db.nonconst; entry; entry = entry->next) {
         expr = CInit_InitConcat(expr, obj_expr, entry->offset, entry->type, entry->expr);
@@ -3345,7 +3404,11 @@ static void CInit_GlobalObject(Object* obj) {
         entry = db.nonconst;
         expr = NULL;
         while (entry) {
+#if VERSION == VERSION_WII_1_0RC1
             if (!entry->expr || !ENODE_IS(entry->expr, EVECTOR128CONST)) {
+#else
+            if (!ENODE_IS(entry->expr, EVECTOR128CONST)) {
+#endif
                 expr = CInit_InitConcat(expr, obj_expr, entry->offset, entry->type, entry->expr);
             }
             entry = entry->next;
@@ -3508,6 +3571,7 @@ void CInit_InitializeStaticData(Object* obj, InitExprRegisterCB cb) {
             }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
             expr = NULL;
             if (db.nonconst) {
                 obj_expr = create_objectrefnode(obj);
@@ -3517,20 +3581,32 @@ void CInit_InitializeStaticData(Object* obj, InitExprRegisterCB cb) {
                         CInit_InitConcat(expr, obj_expr, entry->offset, entry->type, entry->expr);
                     entry = entry->next;
                 }
-#if VERSION == VERSION_WII_1_0RC1
                 if (CInit_IsNonAggregateClassArray(obj->type)) {
                     CInit_AppendLocalStaticInit(cb, obj, expr);
                     expr = NULL;
                 }
-#endif
             }
+#endif
             if (!db.nonconst && is_const_object(obj)) {
                 CInit_DeclareReadOnlyData(obj, db.buffer, db.list, db.size);
             } else {
                 CInit_DeclareData(obj, db.buffer, db.list, db.size);
             }
+#if VERSION == VERSION_WII_1_0RC1
             if (expr) {
                 CInit_AppendLocalStaticInit(cb, obj, expr);
+#else
+            if (db.nonconst) {
+                obj_expr = create_objectrefnode(obj);
+                entry = db.nonconst;
+                expr = NULL;
+                while (entry) {
+                    expr =
+                        CInit_InitConcat(expr, obj_expr, entry->offset, entry->type, entry->expr);
+                    entry = entry->next;
+                }
+                cb(expr);
+#endif
             }
         } else {
             if (copts.cplusplus && is_const_object(obj)) {
@@ -3592,11 +3668,17 @@ void CInit_InitializeStaticData(Object* obj, InitExprRegisterCB cb) {
         }
     } else {
         if (obj->type->size || IS_TYPE_ARRAY(obj->type)) {
+#if VERSION == VERSION_WII_1_0RC1
             if ((expr = CInit_GenericData(
                      obj, obj->type, obj->qual, CInit_GlobalStaticInit,
                      VERSION != VERSION_WII_1_0RC1
                  ))) {
                 CInit_AppendLocalStaticInit(cb, obj, makediadicnode(create_objectnode2(obj), expr, EASS));
+#else
+            if ((expr =
+                     CInit_GenericData(obj, obj->type, obj->qual, CInit_GlobalStaticInit, TRUE))) {
+                cb(makediadicnode(create_objectnode2(obj), expr, EASS));
+#endif
             }
         } else {
             CError_Error(ERR_DATA_TYPE_INCOMPLETE);

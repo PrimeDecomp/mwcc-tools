@@ -65,8 +65,13 @@ static Boolean SearchTargetFound;
 static IROLinear* SearchTarget;
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 static void MyHandleLoop_Vector(IRONode* fnode, IRONode* motionPreheader);
 static IRONode* MyHandleLoop_Motion(IRONode* fnode);
+#else
+static void MyHandleLoop_Vector(IRONode* fnode);
+static void MyHandleLoop_Motion(IRONode* fnode);
+#endif
 static void CheckAllLoopAddresses(IRONode* fnode, BitVector* bv, Boolean* resultFlag);
 static void MakeLoopEntry(
     IROLinear* nd, IROAddrRecord* rec, Boolean mustreach1, Boolean cannotSpeculate
@@ -1123,9 +1128,15 @@ void IRO_FindLoops(void) {
             IncLoopDepth();
             IRO_Dump("IRO_FindLoops:Found loop with header %d\n", fnode->index);
             IRO_DumpBits("Loop includes: ", InLoop);
+#if VERSION == VERSION_WII_1_0RC1
             motionPreheader = MyHandleLoop_Motion(fnode);
             IRO_UpdateFlagsOnInts();
             MyHandleLoop_Vector(fnode, motionPreheader);
+#else
+            MyHandleLoop_Motion(fnode);
+            IRO_UpdateFlagsOnInts();
+            MyHandleLoop_Vector(fnode);
+#endif
             RemoveNoopsFromExprList();
             IRO_UpdateFlagsOnInts();
             IRO_UpdateVars();
@@ -1689,6 +1700,7 @@ static void FindSplitStrengthReductionExpressions(void) {
 }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 static void MarkStrengthReductionCandidates(void) {
     IROExpr* expr;
 
@@ -1711,6 +1723,9 @@ static void MarkStrengthReductionCandidates(void) {
 }
 
 static void MyHandleLoop_Vector(IRONode* fnode, IRONode* motionPreheader) {
+#else
+static void MyHandleLoop_Vector(IRONode* fnode) {
+#endif
     IRONode* pred;
     UInt16 i;
     IROExpr* expr;
@@ -1770,7 +1785,6 @@ static void MyHandleLoop_Vector(IRONode* fnode, IRONode* motionPreheader) {
     /* The preheader created by loop motion can fall through to the loop. */
     if (!preheader || (preheader != motionPreheader && preheader->last->type != IROLinearGoto)) {
 #else
-    (void)motionPreheader;
     if (!preheader || preheader->last->type != IROLinearGoto) {
 #endif
         preheader = CreatePreHeader(fnode, fallpred);
@@ -1814,9 +1828,7 @@ static void MyHandleLoop_Vector(IRONode* fnode, IRONode* motionPreheader) {
         if (splits) {
             FindSplitStrengthReductionExpressions();
         }
-#endif
         MarkStrengthReductionCandidates();
-#if VERSION == VERSION_WII_1_0RC1
         if (RestoreUnusedStrengthReductionProducts(splits)) {
             FindSplitStrengthReductionExpressions();
             for (expr = IRO_FirstExpr; expr; expr = expr->next) {
@@ -1830,6 +1842,20 @@ static void MyHandleLoop_Vector(IRONode* fnode, IRONode* motionPreheader) {
             if (IS_LINEAR_DIADIC_2(sum, EADD, ESUB) &&
                 IS_LINEAR_DIADIC(sum->u.diadic.right, EMUL)) {
                 sum->u.diadic.right->flags |= IROLF_LoopInvariant;
+            }
+        }
+#else
+        for (expr = IRO_FirstExpr; expr; expr = expr->next) {
+            if (!(expr->flags & 4) &&
+                Bv_IsBitSet(expr->node->index, InLoop) &&
+                !expr->notSubable &&
+                (!expr->couldError || expr->node->mustreach) &&
+                Reducable(expr->linear, &reduceNd1, &reduceNd2, &var)) {
+                IRO_WalkTree(expr->linear, IRO_ActUnmarkRISCandidate);
+                expr->linear->flags |= IROLF_Ris;
+                expr->factor = reduceNd1;
+                expr->var = var;
+                expr->indOperand = reduceNd2;
             }
         }
 #endif
@@ -1929,7 +1955,11 @@ static void MyHandleLoop_Vector(IRONode* fnode, IRONode* motionPreheader) {
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static IRONode* MyHandleLoop_Motion(IRONode* fnode) {
+#else
+static void MyHandleLoop_Motion(IRONode* fnode) {
+#endif
     IROLoopMemRef* memref;
     IRONode* pred;
     UInt16 i;
@@ -1980,7 +2010,11 @@ static IRONode* MyHandleLoop_Motion(IRONode* fnode) {
 
     if (!hasOutsidePred) {
         IRO_Dump("No predecessor outside the loop\n");
+#if VERSION == VERSION_WII_1_0RC1
         return NULL;
+#else
+        return;
+#endif
     }
 
     if (!preheader || preheader->last->type != IROLinearGoto) {
@@ -2126,7 +2160,9 @@ static IRONode* MyHandleLoop_Motion(IRONode* fnode) {
     }
 
     IRO_DumpAfterPhase("After Motion", FALSE);
+#if VERSION == VERSION_WII_1_0RC1
     return preheader;
+#endif
 }
 
 static Boolean CheckLoopAddress(IROLinear* nd, Boolean mustreach1) {

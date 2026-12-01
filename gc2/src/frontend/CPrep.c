@@ -4360,7 +4360,9 @@ static void CPrep_PragmaImExport(int flags) {
 
 static void pragma_on_off_reset(int bits) {
     int imex_flags;
+#if VERSION == VERSION_WII_1_0RC1
     int offset = bits & OPT_OFFSET_MASK;
+#endif
     Boolean allowList = (bits & OPT_FLAG_LIST) != 0;
 #if VERSION == VERSION_WII_1_0RC1
     int warningOffset = -1;
@@ -4378,23 +4380,34 @@ static void pragma_on_off_reset(int bits) {
 #endif
 
     if (notendofline() && plex() == TK_IDENTIFIER) {
+#if VERSION == VERSION_WII_1_0RC1
         if (!strcmp(tkidentifier->name, "on") || !strcmp(tkidentifier->name, "off")) {
             Boolean enabled = !strcmp(tkidentifier->name, "on");
-#if VERSION == VERSION_WII_1_0RC1
             if (warningOffset >= 0) {
                 CPrep_PushOption(warningOffset, enabled);
             }
-#endif
             CPrep_PushOption(offset, enabled);
             return;
         }
+#else
+        if (!strcmp(tkidentifier->name, "on")) {
+            CPrep_PushOption(bits & OPT_OFFSET_MASK, TRUE);
+            return;
+        }
+        if (!strcmp(tkidentifier->name, "off")) {
+            CPrep_PushOption(bits & OPT_OFFSET_MASK, FALSE);
+            return;
+        }
+#endif
         if (!strcmp(tkidentifier->name, "reset")) {
 #if VERSION == VERSION_WII_1_0RC1
             if (warningOffset >= 0) {
                 CPrep_PopOption(warningOffset);
             }
-#endif
             CPrep_PopOption(offset);
+#else
+            CPrep_PopOption(bits & OPT_OFFSET_MASK);
+#endif
             return;
         }
         if (allowList && !strcmp(tkidentifier->name, "list")) {
@@ -5284,7 +5297,7 @@ static void preppragma(void) {
 #if VERSION == VERSION_WII_1_0RC1
             CodeGen_ParsePragma(tkidentifier, &source);
 #else
-            CodeGen_ParsePragma(tkidentifier, NULL);
+            CodeGen_ParsePragma(tkidentifier);
 #endif
             cprep_eoltokens = save_eoltokens;
             macrocheck = TRUE;

@@ -831,13 +831,16 @@ void CError_ErrorMessage(int errTable, char* str, Boolean isTerminal, Boolean is
         } else {
             token = NULL;
         }
-        if ((SInt32)token == -1
 #if VERSION == VERSION_WII_1_0RC1
+        if ((SInt32)token == -1
             || cprep_in_saved_condition || (!token && !prep_file)
-#endif
         ) {
             ref = NULL;
             buf[0] = 0;
+#else
+        if ((SInt32)token == -1) {
+            ref = NULL;
+#endif
         } else {
             CPrep_GetTokenContext(
                 token,
@@ -1060,15 +1063,18 @@ void CError_ErrorMessageVA(
 
 static void CError_VAErrorMessage(int code, va_list list, Boolean isTerminal, Boolean isWarning) {
     char buf[256];
+#if VERSION == VERSION_WII_1_0RC1
     int diagnostic = code + 10000;
 
     CError_GetErrorString(buf, code);
-#if VERSION == VERSION_WII_1_0RC1
     if (code == ERR_ILLEGAL_UNSUPPORTED_ATTRIBUTE) {
         diagnostic = 10358;
     }
-#endif
     CError_ErrorMessageVA(diagnostic, buf, list, isTerminal, isWarning);
+#else
+    CError_GetErrorString(buf, code);
+    CError_ErrorMessageVA(code + 10000, buf, list, isTerminal, isWarning);
+#endif
 }
 
 void CError_Error(int code, ...) {

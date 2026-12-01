@@ -22,26 +22,50 @@ static int RedundantLoopCheck(IROLoop* loop);
 static int CheckStepOverFlow1_EmptyLoop(IROLoop* loop, CInt64* iterCount, CInt64* finalValue);
 static int CheckStepOverFlow2_EmptyLoop(IROLoop* loop, CInt64* iterCount, CInt64* finalValue);
 
+#if VERSION == VERSION_WII_1_0RC1
 static Boolean FindLoopNodes(IRONode* header) {
+#else
+void IRO_FindEmptyLoops(void) {
+    IRONode* fnode;
+#endif
     IRONode* pred;
     UInt16 i;
+#if VERSION == VERSION_WII_1_0RC1
     Boolean found = FALSE;
 
     for (i = 0; i < header->numpred; i++) {
         pred = IRO_NodeTable[header->pred[i]];
         if (Bv_IsBitSet(header->index, pred->dom)) {
+#else
+    UInt16 found;
+
+    for (fnode = IRO_FirstNode; fnode; fnode = fnode->nextnode) {
+        found = FALSE;
+        for (i = 0; i < fnode->numpred; i++) {
+            pred = IRO_NodeTable[fnode->pred[i]];
+            if (Bv_IsBitSet(fnode->index, pred->dom)) {
+#endif
             if (!found) {
                 Bv_AllocVector(&InLoop, IRO_NumNodes + 1);
                 Bv_Clear(InLoop);
+#if VERSION == VERSION_WII_1_0RC1
                 Bv_SetBit(header->index, InLoop);
+#else
+                    Bv_SetBit(fnode->index, InLoop);
+#endif
             }
             found = TRUE;
             Bv_SetBit(pred->index, InLoop);
+#if VERSION == VERSION_WII_1_0RC1
             if (pred != header) {
+#else
+                if (pred != fnode) {
+#endif
                 AddPreds(pred);
             }
         }
     }
+#if VERSION == VERSION_WII_1_0RC1
     return found;
 }
 
@@ -50,6 +74,9 @@ void IRO_FindEmptyLoops(void) {
 
     for (fnode = IRO_FirstNode; fnode; fnode = fnode->nextnode) {
         if (FindLoopNodes(fnode)) {
+#else
+        if (found) {
+#endif
             IRO_Dump("IRO_FindEmptyLoops:Found loop with header %d\n", fnode->index);
             IRO_DumpBits("Loop includes: ", InLoop);
             EmptyLoop(fnode);

@@ -232,7 +232,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_local.dtor, offset + 4);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACC e = {0};
+#else
+                    AACC e;
+#endif
                     e.a = lastFlag | 0x11;
                     e.b = 0;
                     e.c = CTool_EndianConvertWord32(local_offset_32(ea->data.destroy_local.local));
@@ -246,7 +250,11 @@ static void allocateactioninfo(EANode* node) {
                 reg = OBJECT_REG(ea->data.destroy_local_cond.cond);
                 if ((reg || local_is_16bit_offset(ea->data.destroy_local_cond.cond)) &&
                     local_is_16bit_offset(ea->data.destroy_local_cond.local)) {
+#if VERSION == VERSION_WII_1_0RC1
                     AABBC e = {0};
+#else
+                    AABBC e;
+#endif
                     e.a = lastFlag | 3;
                     e.b = (reg ? 1 : 0) << 7;
                     e.c = CTool_EndianConvertWord16(
@@ -259,7 +267,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_local_cond.dtor, offset + 8);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACCC e = {0};
+#else
+                    AACCC e;
+#endif
                     e.a = lastFlag | 0x12;
                     e.b = (reg ? 1 : 0) << 7;
                     e.c = CTool_EndianConvertWord32(
@@ -287,7 +299,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_local_offset.dtor, offset + 4);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACC e = {0};
+#else
+                    AACC e;
+#endif
                     e.a = lastFlag | 0x11;
                     e.b = 0;
                     e.c = CTool_EndianConvertWord32(
@@ -313,7 +329,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_local_pointer.dtor, offset + 4);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACC e = {0};
+#else
+                    AACC e;
+#endif
                     e.a = lastFlag | 0x13;
                     e.b = (reg ? 1 : 0) << 7;
                     e.c = CTool_EndianConvertWord32(
@@ -339,7 +359,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_local_array.dtor, offset + 8);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACCCC e = {0};
+#else
+                    AACCCC e;
+#endif
                     e.a = lastFlag | 0x14;
                     e.b = 0;
                     e.c = CTool_EndianConvertWord32(
@@ -367,7 +391,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_member.dtor, offset + 8);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACCC e = {0};
+#else
+                    AACCC e;
+#endif
                     e.a = lastFlag | 0x16;
                     e.b = (reg ? 1 : 0) << 7;
                     e.c = CTool_EndianConvertWord32(
@@ -394,7 +422,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_base.dtor, offset + 8);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACCC e = {0};
+#else
+                    AACCC e;
+#endif
                     e.a = lastFlag | 0x15;
                     e.b = (reg ? 1 : 0) << 7;
                     e.c = CTool_EndianConvertWord32(
@@ -412,7 +444,11 @@ static void allocateactioninfo(EANode* node) {
                 reg2 = OBJECT_REG(ea->data.destroy_member_cond.objectptr);
                 if ((reg || local_is_16bit_offset(ea->data.destroy_member_cond.cond)) &&
                     (reg2 || local_is_16bit_offset(ea->data.destroy_member_cond.objectptr))) {
+#if VERSION == VERSION_WII_1_0RC1
                     AABBCC e = {0};
+#else
+                    AABBCC e;
+#endif
                     e.a = lastFlag | 8;
                     e.b = ((reg ? 1 : 0) << 7) | (((reg2 ? 1 : 0) & 1) << 6);
                     e.c = CTool_EndianConvertWord16(
@@ -426,7 +462,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_member_cond.dtor, offset + 12);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACCCC e = {0};
+#else
+                    AACCCC e;
+#endif
                     e.a = lastFlag | 0x17;
                     e.b = ((reg ? 1 : 0) << 7) | (((reg2 ? 1 : 0) & 1) << 6);
                     e.c = CTool_EndianConvertWord32(
@@ -458,7 +498,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.destroy_member_array.dtor, offset + 16);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACCCCC e = {0};
+#else
+                    AACCCCC e;
+#endif
                     e.a = lastFlag | 0x18;
                     e.b = (reg ? 1 : 0) << 7;
                     e.c = CTool_EndianConvertWord32(
@@ -499,7 +543,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.delete_pointer.deletefunc, offset + 4);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACC e = {0};
+#else
+                    AACC e;
+#endif
                     e.a = lastFlag | 0x19;
                     e.b = (reg ? 1 : 0) << 7;
                     e.c = CTool_EndianConvertWord32(
@@ -516,7 +564,11 @@ static void allocateactioninfo(EANode* node) {
                 reg2 = OBJECT_REG(ea->data.delete_pointer_cond.pointerobject);
                 if ((reg || local_is_16bit_offset(ea->data.delete_pointer_cond.cond)) &&
                     (reg2 || local_is_16bit_offset(ea->data.delete_pointer_cond.pointerobject))) {
+#if VERSION == VERSION_WII_1_0RC1
                     AABBC e = {0};
+#else
+                    AABBC e;
+#endif
                     e.a = lastFlag | 0xB;
                     e.b = ((reg ? 1 : 0) << 7) | (((reg2 ? 1 : 0) & 1) << 6);
                     e.c = CTool_EndianConvertWord16(
@@ -529,7 +581,11 @@ static void allocateactioninfo(EANode* node) {
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                     addrelocation(ea->data.delete_pointer_cond.deletefunc, offset + 8);
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AACCC e = {0};
+#else
+                    AACCC e;
+#endif
                     e.a = lastFlag | 0x1A;
                     e.b = ((reg ? 1 : 0) << 7) | (((reg2 ? 1 : 0) & 1) << 6);
                     e.c = CTool_EndianConvertWord32(
@@ -545,7 +601,11 @@ static void allocateactioninfo(EANode* node) {
                 break;
             }
             case EAT_CATCHBLOCK: {
+#if VERSION == VERSION_WII_1_0RC1
                 AACCC e = {0};
+#else
+                AACCC e;
+#endif
                 e.a = lastFlag | 0x10;
                 e.b = 0;
                 e.c = 0;
@@ -575,7 +635,11 @@ static void allocateactioninfo(EANode* node) {
                     );
                     AppendGListData(&exceptmodule, &e, sizeof(e));
                 } else {
+#if VERSION == VERSION_WII_1_0RC1
                     AAC e = {0};
+#else
+                    AAC e;
+#endif
                     e.a = lastFlag | 0x1B;
                     e.b = 0;
                     e.c = CTool_EndianConvertWord32(

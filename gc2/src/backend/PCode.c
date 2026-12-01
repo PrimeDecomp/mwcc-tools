@@ -54,8 +54,13 @@ PCode* copypcode(PCode* pcode) {
     if ((PCODE_FLAG_SET_F(pcode) & fCanSetRecordBit) && !(PCODE_FLAG_SET_F(pcode) & fRecordBit)) {
         extra_arg = 1;
     }
+#if VERSION == VERSION_WII_1_0RC1
     if (pcode->argCount + extra_arg < PCODE_MIN_OPERANDS) {
         extra_arg = PCODE_MIN_OPERANDS - pcode->argCount;
+#else
+    if (pcode->argCount + extra_arg < 5) {
+        extra_arg += 5 - (pcode->argCount + extra_arg);
+#endif
     }
 
     newpc = lalloc(offsetof(PCode, args) + sizeof(PCodeArg) * (pcode->argCount + extra_arg));

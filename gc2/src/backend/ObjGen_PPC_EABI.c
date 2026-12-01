@@ -1486,7 +1486,11 @@ void PPC_EABI_SetSection(Object* object, SInt32 size, Boolean isConst, Boolean a
 #endif
 #if VERSION >= VERSION_GC_2_0
         if (!allowSmall) {
+#if VERSION == VERSION_WII_1_0RC1
             if ((size <= sdata2_threshold && size <= sdata_threshold) ||
+#else
+            if ((size <= copts.sdata2_threshold && size <= copts.sdata_threshold) ||
+#endif
                 (!isConst && !is_const_object(object)) ||
                 isConst) {
                 allowSmall = TRUE;
@@ -1500,7 +1504,11 @@ void PPC_EABI_SetSection(Object* object, SInt32 size, Boolean isConst, Boolean a
 #if VERSION >= VERSION_GC_2_0
                 allowSmall &&
 #endif
+#if VERSION == VERSION_WII_1_0RC1
                 sdata2_threshold && size <= sdata2_threshold) {
+#else
+                copts.sdata2_threshold && size <= copts.sdata2_threshold) {
+#endif
                 section = rec == NULL ? copts.sconstSection->header->index : rec->sconstSection;
             } else {
                 section = rec == NULL ? copts.constSection->header->index : rec->constSection;
@@ -1512,7 +1520,11 @@ void PPC_EABI_SetSection(Object* object, SInt32 size, Boolean isConst, Boolean a
 #if VERSION >= VERSION_GC_2_0
                 allowSmall &&
 #endif
+#if VERSION == VERSION_WII_1_0RC1
                 sdata_threshold && size <= sdata_threshold) {
+#else
+                copts.sdata_threshold && size <= copts.sdata_threshold) {
+#endif
                 section = rec == NULL ? copts.sdataSection->header->index : rec->sdataSection;
             } else {
                 section = rec == NULL ? copts.dataSection->header->index : rec->dataSection;

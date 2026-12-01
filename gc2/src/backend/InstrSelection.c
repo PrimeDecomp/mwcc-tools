@@ -46,7 +46,11 @@ static void binary_immediate(
     short opcode, ENode* left, SInt32 value, short outputReg, Operand* output
 );
 static void shift_left_immediate(
+#if VERSION == VERSION_WII_1_0RC1
     ENode* expr, short shift, ShiftLeftMode mode, short outputReg, Operand* output
+#else
+    ENode* expr, short shift, short negate, short outputReg, Operand* output
+#endif
 );
 static void shift_right_immediate(
     ENode* expr, Type* type, short shift, short outputReg, Operand* output
@@ -3458,7 +3462,11 @@ static void or_xor_immediate(
 }
 
 static void shift_left_immediate(
+#if VERSION == VERSION_WII_1_0RC1
     ENode* expr, short shift, ShiftLeftMode mode, short outputReg, Operand* output
+#else
+    ENode* expr, short shift, short negate, short outputReg, Operand* output
+#endif
 ) {
     Operand op;
     int reg;
@@ -3466,7 +3474,11 @@ static void shift_left_immediate(
     memclrw(&op, sizeof(Operand));
     GEN_NODE_TO_GPR(expr, &op, expr->rtype, 0);
 
+#if VERSION == VERSION_WII_1_0RC1
     if (mode != ShiftOnly) {
+#else
+    if (negate) {
+#endif
         reg = ALLOC_GPR();
     } else {
         reg = outputReg ? outputReg : ALLOC_GPR();
@@ -3481,17 +3493,13 @@ static void shift_left_immediate(
         emitpcode(PC_ADD, sumReg, reg, op.reg);
         reg = sumReg;
     }
-#endif
     if (mode != ShiftOnly) {
         int resultReg = outputReg ? outputReg : ALLOC_GPR();
         switch (mode) {
             case ShiftNegate:
-#if VERSION == VERSION_WII_1_0RC1
             case ShiftNegateSum:
-#endif
                 emitpcode(PC_NEG, resultReg, reg);
                 break;
-#if VERSION == VERSION_WII_1_0RC1
             case ShiftSubtractInput:
                 emitpcode(PC_SUBF, resultReg, op.reg, reg);
                 break;
@@ -3501,11 +3509,16 @@ static void shift_left_immediate(
             case ShiftSubtractFromInput:
                 emitpcode(PC_SUBF, resultReg, reg, op.reg);
                 break;
-#endif
             case ShiftOnly:
                 break;
         }
         reg = resultReg;
+#else
+    if (negate) {
+        int negReg = outputReg ? outputReg : ALLOC_GPR();
+        emitpcode(PC_NEG, negReg, reg);
+        reg = negReg;
+#endif
     }
 
     output->optype = OpndType_GPR;

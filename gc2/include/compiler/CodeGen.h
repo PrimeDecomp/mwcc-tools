@@ -101,7 +101,11 @@ extern Boolean CodeGen_ReInitRuntimeObjects(Boolean is_precompiler);
 extern Boolean CodeGen_IsPublicRuntimeObject(Object* obj);
 extern void CodeGen_SOMStub(Object* stub, Object* glue, Object* classdata, SInt32 offset);
 extern void CodeGen_ParseDeclSpec(HashNameNode* identifier, DeclInfo* declinfo);
+#if VERSION == VERSION_WII_1_0RC1
 extern void CodeGen_ParsePragma(HashNameNode* name, const FileOffsetInfo* source);
+#else
+extern void CodeGen_ParsePragma(HashNameNode* name);
+#endif
 extern void CodeGen_UpdateObject(Object* object);
 extern void CodeGen_UpdateBackEndOptions(void);
 extern SInt32 CodeGen_objc_method_self_offset(ObjCMethod* meth);

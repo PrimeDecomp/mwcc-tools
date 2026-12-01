@@ -2572,12 +2572,21 @@ static int canuseinsert(PCode* instr1, PCode* instr2, short reg) {
 }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 static PCode* find_def_backward(PCode* instr, RegClass rclass, short reg) {
+#else
+#define find_def_backward(instr, rclass, reg) find_gpr_def_backward(instr, reg)
+static PCode* find_gpr_def_backward(PCode* instr, short reg) {
+#endif
     int i;
 
     while (instr) {
         for (i = 0; i < instr->argCount; i++) {
+#if VERSION == VERSION_WII_1_0RC1
             if (PC_OP_IS_WRITE_REGISTER(&instr->args[i], rclass, reg)) {
+#else
+            if (PC_OP_IS_WRITE_REGISTER(&instr->args[i], RegClass_GPR, reg)) {
+#endif
                 return instr;
             }
         }
@@ -2966,7 +2975,11 @@ static Boolean can_remove_argument_extension(PCode* instr, short source) {
 }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 static void adjustforward(PCodeBlock* block, Boolean removeArgumentExtensions) {
+#else
+static void adjustforward(PCodeBlock* block) {
+#endif
     PCode* instr;
     PCode* tmp;
     PCode* scan;
@@ -3581,12 +3594,20 @@ static void installpeepholepatterns(void) {
 #endif
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 void peepholeoptimizeforward(Object* func, Boolean removeArgumentExtensions) {
+#else
+void peepholeoptimizeforward(Object* func) {
+#endif
     PCodeBlock* block;
 
     for (block = pcbasicblocks; block; block = block->nextBlock) {
         if (block->pcodeCount >= 2) {
+#if VERSION == VERSION_WII_1_0RC1
             adjustforward(block, removeArgumentExtensions);
+#else
+            adjustforward(block);
+#endif
         }
     }
 }

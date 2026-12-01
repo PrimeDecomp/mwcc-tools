@@ -3672,11 +3672,11 @@ static SInt32 scanstructdeclarationlist(TypeStruct* tstruct, Boolean addToBrowse
                     }
                     tk = lex();
                 }
-            } else if (IS_TYPE_STRUCT(bde.declinfo.thetype) &&
 #if VERSION == VERSION_WII_1_0RC1
+            } else if (IS_TYPE_STRUCT(bde.declinfo.thetype) &&
                        (!copts.ANSIstrict || copts.cpp_extensions || copts.gcc_extensions)) {
 #else
-                       !copts.ANSIstrict) {
+            } else if (!copts.ANSIstrict && IS_TYPE_STRUCT(bde.declinfo.thetype)) {
 #endif
                 member = galloc(sizeof(StructMember));
                 memclrw(member, sizeof(StructMember));

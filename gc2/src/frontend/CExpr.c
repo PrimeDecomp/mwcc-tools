@@ -524,9 +524,9 @@ static void CExpr_ReportIllegalOperands(ENode* left, ENode* right, const char* o
 }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 static ENode* CExpr_NewPointerAdd(ENode* left, ENode* right) {
     ENode* expr;
-#if VERSION == VERSION_WII_1_0RC1
     ENode* scale = CExpr_PointerArithmeticScale(left->rtype, right->rtype);
     if (!scale) {
         CExpr_ReportIllegalOperands(left, right, "+");
@@ -534,8 +534,10 @@ static ENode* CExpr_NewPointerAdd(ENode* left, ENode* right) {
     }
     expr = makemultnode(integralpointerpromote(right), scale);
 #else
+static ENode* padd(ENode* left, ENode* right) {
     Type* innertype;
     SInt32 innersize;
+    ENode* expr;
 
     right = integralpointerpromote(right);
     innertype = TPTR_TARGET(left->rtype);
@@ -572,7 +574,11 @@ static ENode* CExpr_NewPointerAdd(ENode* left, ENode* right) {
     return expr;
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static ENode* CExpr_NewPointerSub(ENode* left, ENode* right) {
+#else
+static ENode* psub(ENode* left, ENode* right) {
+#endif
 #if VERSION != VERSION_WII_1_0RC1
     Type* innertype;
 #endif
@@ -667,10 +673,18 @@ static void CExpr_ClearArithmeticQualifiers(ENode* expr) {
 
 static ENode* makeaddnode(ENode* left, ENode* right) {
     if (IS_TYPE_POINTER(left->rtype)) {
+#if VERSION == VERSION_WII_1_0RC1
         return CExpr_NewPointerAdd(left, right);
+#else
+        return padd(left, right);
+#endif
     }
     if (IS_TYPE_POINTER(right->rtype)) {
+#if VERSION == VERSION_WII_1_0RC1
         return CExpr_NewPointerAdd(right, left);
+#else
+        return padd(right, left);
+#endif
     }
 
     CExpr_ArithmeticConversion(&left, &right);
@@ -724,7 +738,11 @@ static ENode* makesubnode(ENode* left, ENode* right) {
     }
 
     if (IS_TYPE_POINTER(left->rtype)) {
+#if VERSION == VERSION_WII_1_0RC1
         return CExpr_NewPointerSub(left, right);
+#else
+        return psub(left, right);
+#endif
     }
 #if VERSION == VERSION_WII_1_0RC1
     if (IS_TYPE_POINTER(right->rtype)) {
@@ -798,12 +816,14 @@ static ENode* pointer_generation2(ENode* expr) {
     switch (expr->type) {
         case EINDIRECT:
             switch (expr->rtype->type) {
-                case TYPEARRAY: {
 #if VERSION == VERSION_WII_1_0RC1
+                case TYPEARRAY: {
                     Object* address = CExpr_VLAAddress(expr);
                     if (address) {
                         return create_objectnode2(address);
                     }
+#else
+                case TYPEARRAY:
 #endif
                     switch (expr->data.monadic->type) {
                         case EPOSTINC:
@@ -818,7 +838,9 @@ static ENode* pointer_generation2(ENode* expr) {
                                 CDecl_NewPointerType(TPTR_TARGET(expr->rtype));
                             expr->data.monadic->flags = expr->flags;
                             return expr->data.monadic;
+#if VERSION == VERSION_WII_1_0RC1
                     }
+#endif
                 }
                 case TYPEFUNC:
                     expr = expr->data.monadic;
@@ -844,16 +866,20 @@ ENode* CExpr_PointerGeneration(ENode* expr) {
     switch (expr->type) {
         case EINDIRECT:
             switch (expr->rtype->type) {
-                case TYPEARRAY: {
 #if VERSION == VERSION_WII_1_0RC1
+                case TYPEARRAY: {
                     Object* address = CExpr_VLAAddress(expr);
                     if (address) {
                         return create_objectnode2(address);
                     }
+#else
+                case TYPEARRAY:
 #endif
                     expr->data.monadic->rtype = CDecl_NewPointerType(TPTR_TARGET(expr->rtype));
                     return expr->data.monadic;
+#if VERSION == VERSION_WII_1_0RC1
                 }
+#endif
                 case TYPEFUNC:
                     return expr->data.monadic;
                 default:
@@ -1326,8 +1352,13 @@ static Type* CExpr_NewPTMType(EMemberInfo* member, Object* obj) {
     return TYPE(ptm);
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static ENode* CExpr_NameResultExpr(
     NameResult* pr, ENode* expr, Boolean isAddressOf, Boolean allowObjList, Boolean parse
+#else
+static ENode* CExpr_ParseNameResultExpr(
+    NameResult* pr, ENode* expr, Boolean isAddressOf, Boolean allowObjList
+#endif
 ) {
     ENode* result;
     ENode* ta_expr;
@@ -1346,30 +1377,46 @@ static ENode* CExpr_NameResultExpr(
                     TYPE_TEMPLATE(pr->type)->u.pid.type == TPT_NONTYPE) {
                     ta_expr = CExpr_NewTemplDepENode(TDE_PARAM);
                     ta_expr->data.templdep.u.pid = TYPE_TEMPLATE(pr->type)->u.pid;
+#if VERSION == VERSION_WII_1_0RC1
                     if (parse) {
                         tk = lex();
                     }
+#else
+                    tk = lex();
+#endif
                     return ta_expr;
                 }
                 if (TYPE_TEMPLATE(pr->type)->dtype == TEMPLDEP_QUALNAME && !pr->is_type) {
                     ta_expr = CExpr_NewTemplDepENode(TDE_QUALNAME);
                     ta_expr->data.templdep.u.qual.type = TYPE_TEMPLATE(pr->type)->u.qual.type;
                     ta_expr->data.templdep.u.qual.name = TYPE_TEMPLATE(pr->type)->u.qual.name;
+#if VERSION == VERSION_WII_1_0RC1
                     if (parse) {
                         tk = lex();
                     }
+#else
+                    tk = lex();
+#endif
                     return ta_expr;
                 }
             }
+#if VERSION == VERSION_WII_1_0RC1
             if (parse) {
                 tk = lex();
             }
+#else
+            tk = lex();
+#endif
             return CExpr_ParseExplicitConversion(pr->type, pr->qual);
         }
         CError_ErrorSkip(ERR_EXPRESSION_SYNTAX_ERROR);
+#if VERSION == VERSION_WII_1_0RC1
         if (parse) {
             tk = lex();
         }
+#else
+        tk = lex();
+#endif
         return nullnode();
     }
 
@@ -1381,17 +1428,26 @@ static ENode* CExpr_NameResultExpr(
                     (OBJECT(pr->object)->nspace->theclass->flags & CLASS_IS_TEMPL)) {
                     result = CExpr_NewTemplDepENode(TDE_OBJ);
                     result->data.templdep.u.obj = OBJECT(pr->object);
+#if VERSION == VERSION_WII_1_0RC1
                     if (parse) {
                         tk = lex();
                     }
+#else
+                    tk = lex();
+#endif
                     return result;
                 }
                 if (!expr || !IS_TEMPL_FUNC(OBJECT(pr->object)->type)) {
                     if (!IS_TYPE_NONSTATIC_METHOD(OBJECT(pr->object)->type)) {
+#if VERSION == VERSION_WII_1_0RC1
                         if (parse) {
                             tk = lex();
                         }
                         if (parse && tk == '<' && (ta_expr = CExpr_ExplicitTemplateArgCheck(pr))) {
+#else
+                        tk = lex();
+                        if (tk == '<' && (ta_expr = CExpr_ExplicitTemplateArgCheck(pr))) {
+#endif
                             return ta_expr;
                         }
                         if (OBJECT(pr->object)->datatype == DLOCAL &&
@@ -1441,7 +1497,11 @@ static ENode* CExpr_NameResultExpr(
                         }
                         return result;
                     }
+#if VERSION == VERSION_WII_1_0RC1
                     if (parse && CClass_IsDestructor(OBJECT(pr->object))) {
+#else
+                    if (CClass_IsDestructor(OBJECT(pr->object))) {
+#endif
                         if ((tk = lex()) != '(') {
                             CError_Error(ERR_LPAREN_EXPECTED);
                             return nullnode();
@@ -1469,9 +1529,13 @@ static ENode* CExpr_NameResultExpr(
                                  pr->object->access,
                                  TRUE
                              ))) {
+#if VERSION == VERSION_WII_1_0RC1
                             if (parse) {
                                 tk = lex();
                             }
+#else
+                            tk = lex();
+#endif
                             return CABI_DestroyObject(
                                 OBJECT(pr->object),
                                 expr->data.monadic,
@@ -1509,9 +1573,13 @@ static ENode* CExpr_NameResultExpr(
                                         expr, intconstnode(TYPE(&stsignedlong), val), EADD
                                     );
                                 }
+#if VERSION == VERSION_WII_1_0RC1
                                 if (parse) {
                                     tk = lex();
                                 }
+#else
+                                tk = lex();
+#endif
                                 return expr;
                             }
                         }
@@ -1523,9 +1591,13 @@ static ENode* CExpr_NameResultExpr(
                 result->flags = 0;
                 result->rtype = OBJ_ENUM_CONST(pr->object)->type;
                 result->data.intval = OBJ_ENUM_CONST(pr->object)->val;
+#if VERSION == VERSION_WII_1_0RC1
                 if (parse) {
                     tk = lex();
                 }
+#else
+                tk = lex();
+#endif
                 return result;
             case OT_MEMBERVAR:
                 if (!isAddressOf || expr || !pr->is_qualified) {
@@ -1535,9 +1607,13 @@ static ENode* CExpr_NameResultExpr(
                     result = checkreference(
                         CExpr_MemberVarAccess(pr->basePath, OBJ_MEMBER_VAR(pr->object), expr)
                     );
+#if VERSION == VERSION_WII_1_0RC1
                     if (parse) {
                         tk = lex();
                     }
+#else
+                    tk = lex();
+#endif
                     return result;
                 }
                 break;
@@ -1551,7 +1627,11 @@ static ENode* CExpr_NameResultExpr(
         member->expr = expr;
         member->is_qualified = pr->is_qualified;
         member->isambig = pr->isambig;
+#if VERSION == VERSION_WII_1_0RC1
         if (parse && (tk = lex()) == '<' && (ta_expr = CExpr_ExplicitTemplateArgCheck(pr))) {
+#else
+        if ((tk = lex()) == '<' && (ta_expr = CExpr_ExplicitTemplateArgCheck(pr))) {
+#endif
             CError_ASSERT(1564, ENODE_IS(ta_expr, EOBJLIST));
             member->list = ta_expr->data.objlist.list;
             member->templargs = ta_expr->data.objlist.templargs;
@@ -1568,7 +1648,11 @@ static ENode* CExpr_NameResultExpr(
     }
 
     if (pr->objects) {
+#if VERSION == VERSION_WII_1_0RC1
         if (parse && (tk = lex()) == '<' && (ta_expr = CExpr_ExplicitTemplateArgCheck(pr))) {
+#else
+        if ((tk = lex()) == '<' && (ta_expr = CExpr_ExplicitTemplateArgCheck(pr))) {
+#endif
             CError_ASSERT(1591, ENODE_IS(ta_expr, EOBJLIST));
             for (list = ta_expr->data.objlist.list; list; list = list->next) {
                 if (list->object->otype == OT_OBJECT &&
@@ -1611,7 +1695,11 @@ static ENode* CExpr_NameResultExpr(
             }
         }
 
+#if VERSION == VERSION_WII_1_0RC1
         if (parse && tk == '<' && (ta_expr = CExpr_ExplicitTemplateArgCheck(pr))) {
+#else
+        if (tk == '<' && (ta_expr = CExpr_ExplicitTemplateArgCheck(pr))) {
+#endif
             return ta_expr;
         }
 
@@ -1629,28 +1717,44 @@ static ENode* CExpr_NameResultExpr(
     }
 
     if (pr->name) {
+#if VERSION == VERSION_WII_1_0RC1
         if (parse && copts.cplusplus && allowObjList) {
+#else
+        if (copts.cplusplus && allowObjList) {
+#endif
             if (lookahead() == '(') {
                 result = CExpr_NewENode(EOBJLIST);
                 result->rtype = &stvoid;
                 result->data.objlist.name = pr->name;
+#if VERSION == VERSION_WII_1_0RC1
                 if (parse) {
                     tk = lex();
                 }
+#else
+                tk = lex();
+#endif
                 return result;
             }
             CError_Error(ERR_UNDEFINED_IDENTIFIER, pr->name->name);
+#if VERSION == VERSION_WII_1_0RC1
             if (parse) {
                 tk = lex();
             }
+#else
+            tk = lex();
+#endif
             return nullnode();
         }
 
         if (lookahead() != '(') {
             CError_Error(ERR_UNDEFINED_IDENTIFIER, pr->name->name);
+#if VERSION == VERSION_WII_1_0RC1
             if (parse) {
                 tk = lex();
             }
+#else
+            tk = lex();
+#endif
             return nullnode();
         }
 
@@ -1672,14 +1776,19 @@ static ENode* CExpr_NameResultExpr(
         obj->type = TYPE(tfunc);
 
         CScope_AddGlobalObject(obj);
+#if VERSION == VERSION_WII_1_0RC1
         if (parse) {
             tk = lex();
         }
+#else
+        tk = lex();
+#endif
         return create_objectrefnode(obj);
     }
 
     CError_FATAL(1711);
     return NULL;
+#if VERSION == VERSION_WII_1_0RC1
 }
 
 
@@ -1687,6 +1796,7 @@ static ENode* CExpr_ParseNameResultExpr(
     NameResult* pr, ENode* expr, Boolean isAddressOf, Boolean allowObjList
 ) {
     return CExpr_NameResultExpr(pr, expr, isAddressOf, allowObjList, TRUE);
+#endif
 }
 static ENode* CExpr_ParseRotate(Boolean is_right) {
     ENode* expr1;
@@ -1989,7 +2099,11 @@ static SInt32 CExpr_BuiltInComputeVArgType(Type* type) {
     return result;
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static Type* CExpr_ParseTypeExpression(Boolean* isZero, ENode** dependentOperand) {
+#else
+static Type* CExpr_ParseTypeExpression(Boolean* isZero) {
+#endif
     ENode* expr;
     Type* type;
     DeclInfo di;
@@ -2030,10 +2144,12 @@ static Type* CExpr_ParseTypeExpression(Boolean* isZero, ENode** dependentOperand
         }
 
         type = expr->rtype;
+#if VERSION == VERSION_WII_1_0RC1
         if (dependentOperand && CTemplTool_IsTemplateArgumentDependentExpression(expr)) {
             *dependentOperand = expr;
             return type;
         }
+#endif
     }
 
     CDecl_CompleteType(type);
@@ -2043,7 +2159,11 @@ static Type* CExpr_ParseTypeExpression(Boolean* isZero, ENode** dependentOperand
 static ENode* CExpr_ParseBuiltin(SInt32 (*parser)(Type*)) {
     ENode* expr;
     expr = intconstnode(TYPE(&stsignedint), 0);
+#if VERSION == VERSION_WII_1_0RC1
     CInt64_SetLong(&expr->data.intval, parser(CExpr_ParseTypeExpression(NULL, NULL)));
+#else
+    CInt64_SetLong(&expr->data.intval, parser(CExpr_ParseTypeExpression(NULL)));
+#endif
     return expr;
 }
 
@@ -2113,13 +2233,32 @@ static ENode* primary_expression(Boolean isAddressOf) {
             tk = lex();
             return expr;
         case TK_STRING:
+#if VERSION != VERSION_WII_1_0RC1
+            expr = CExpr_NewENode(ESTRINGCONST);
+            expr->rtype =
+                CDecl_NewArrayType(ispascalstring ? TYPE(&stunsignedchar) : TYPE(&stchar), tksize);
+            expr->data.string.size = tksize;
+            expr->data.string.data = tkstring;
+            expr->data.string.ispascal = ispascalstring;
+            if (copts.const_strings) {
+                expr->flags = ENODE_FLAG_CONST;
+            }
+            expr = makemonadicnode(expr, EINDIRECT);
+            expr->data.monadic->rtype = CDecl_NewPointerType(expr->rtype);
+            tk = lex();
+            return expr;
+#endif
         case TK_STRING_WIDE:
             expr = CExpr_NewENode(ESTRINGCONST);
+#if VERSION == VERSION_WII_1_0RC1
             expr->rtype = CDecl_NewArrayType(
                 tk == TK_STRING_WIDE ? CParser_GetWCharType()
                                     : (ispascalstring ? TYPE(&stunsignedchar) : TYPE(&stchar)),
                 tksize
             );
+#else
+            expr->rtype = CDecl_NewArrayType(CParser_GetWCharType(), tksize);
+#endif
             expr->data.string.size = tksize;
             expr->data.string.data = tkstring;
             expr->data.string.ispascal = ispascalstring;
@@ -2430,9 +2569,6 @@ static ENode* CExpr_New_DependentMemberAccess(ENode* expr, HashNameNode* name, B
 }
 
 ENode* CExpr_New_MemberAccess_Node(ENode* expr, HashNameNode* name, Boolean arrow) {
-#else
-static ENode* CExpr_New_MemberAccess_Node(ENode* expr, HashNameNode* name, Boolean arrow) {
-#endif
     ENode* subexpr;
     ENode* temp;
     ENode* tmp;
@@ -2443,32 +2579,28 @@ static ENode* CExpr_New_MemberAccess_Node(ENode* expr, HashNameNode* name, Boole
     Conversion conv;
 
     expr = pointer_generation(expr);
-#if VERSION == VERSION_WII_1_0RC1
     if (CTemplTool_IsTemplateArgumentDependentExpression(expr)) {
         return CExpr_New_DependentMemberAccess(expr, name, arrow);
     }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
     if (arrow) {
         if (copts.cplusplus) {
             while (IS_TYPE_CLASS(expr->rtype) &&
                    CExpr_CheckOperator(TK_ARROW, expr, NULL, &conv)) {
                 CError_ASSERT(2812, subexpr = conv.expression);
                 expr = pointer_generation(subexpr);
-#if VERSION == VERSION_WII_1_0RC1
                 if (CTemplTool_IsTemplateArgumentDependentExpression(expr)) {
                     return CExpr_New_DependentMemberAccess(expr, name, arrow);
                 }
-#endif
             }
         }
 
         if (!IS_TYPE_POINTER(expr->rtype)) {
-#if VERSION == VERSION_WII_1_0RC1
             if (name) {
                 CError_Error(ERR_POINTER_ARRAY_REQUIRED);
             } else
-#endif
             {
                 CError_ErrorSkip(ERR_POINTER_ARRAY_REQUIRED);
             }
@@ -2516,6 +2648,7 @@ static ENode* CExpr_New_MemberAccess_Node(ENode* expr, HashNameNode* name, Boole
         if (!(TYPE_CLASS(expr->rtype)->flags & CLASS_COMPLETED)) {
             CError_Error(ERR_ILLEGAL_USE_INCOMPLETE_STRUCT_UNION_CLASS, expr->rtype, 0);
         }
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
         if (name) {
@@ -2525,7 +2658,6 @@ static ENode* CExpr_New_MemberAccess_Node(ENode* expr, HashNameNode* name, Boole
             }
             return checkreference(CExpr_NameResultExpr(&pr, expr, FALSE, FALSE, FALSE));
         }
-#endif
         if ((tk = lex()) == TK_TEMPLATE && (tk = lex()) != TK_IDENTIFIER) {
             CError_Error(ERR_IDENTIFIER_EXPECTED);
         }
@@ -2614,13 +2746,25 @@ static ENode* CExpr_New_MemberAccess_Node(ENode* expr, HashNameNode* name, Boole
     }
     return expr;
 }
+#endif
 
 static ENode* postfix_expression(Boolean isAddressOf) {
     Conversion conv;
+#if VERSION != VERSION_WII_1_0RC1
+    NameResult pr;
+#endif
     ENode* expr;
     ENode* subexpr;
+#if VERSION == VERSION_WII_1_0RC1
     ENodeList* args;
     ENode* tmp;
+#else
+    ENode* temp;
+    ENodeList* args;
+    ENode* copy;
+    ENode* tmp;
+    StructMember* member;
+#endif
 
     if (copts.cplusplus) {
         switch (tk) {
@@ -2694,9 +2838,9 @@ loop:
             expr = CExpr_New_EARRAY_Node(expr, subexpr);
 #else
             if (IS_TYPE_POINTER(expr->rtype)) {
-                expr = CExpr_NewPointerAdd(expr, subexpr);
+                expr = padd(expr, subexpr);
             } else if (IS_TYPE_POINTER(subexpr->rtype)) {
-                expr = CExpr_NewPointerAdd(subexpr, expr);
+                expr = padd(subexpr, expr);
             } else {
                 CError_Error(ERR_POINTER_ARRAY_REQUIRED);
                 goto dont_do_indirect;
@@ -2746,8 +2890,138 @@ dont_do_indirect:
             goto loop;
 
         case TK_ARROW:
+#if VERSION == VERSION_WII_1_0RC1
         case '.':
             expr = CExpr_New_MemberAccess_Node(expr, NULL, tk == TK_ARROW);
+#else
+            expr = pointer_generation(expr);
+            if (copts.cplusplus) {
+                while (IS_TYPE_CLASS(expr->rtype) &&
+                       CExpr_CheckOperator(TK_ARROW, expr, NULL, &conv)) {
+                    CError_ASSERT(2812, subexpr = conv.expression);
+                    expr = pointer_generation(subexpr);
+                }
+            }
+
+            if (!IS_TYPE_POINTER(expr->rtype)) {
+                CError_ErrorSkip(ERR_POINTER_ARRAY_REQUIRED);
+                return expr;
+            }
+
+            if (copts.cplusplus && copts.objective_c && CObjC_IsType_id(expr->rtype)) {
+                expr = makemonadicnode(expr, EINDIRECT);
+                expr->rtype = TPTR_TARGET(expr->rtype);
+                if ((subexpr = CObjC_CheckModernSendMessage(NULL, expr))) {
+                    return subexpr;
+                }
+            } else {
+                expr = makemonadicnode(expr, EINDIRECT);
+                expr->rtype = TPTR_TARGET(expr->rtype);
+            }
+        case '.':
+            expr = pointer_generation(expr);
+            if (ENODE_IS(expr, EFUNCCALL) &&
+                (IS_TYPE_CLASS(expr->rtype) || IS_TYPE_STRUCT(expr->rtype)) &&
+                !Type_RequiresMemoryReturn(expr->rtype)) {
+                temp = CExpr_NewETEMPNode(expr->rtype, TRUE);
+                copy = lalloc(sizeof(ENode));
+                *copy = *temp;
+
+                tmp = makemonadicnode(temp, EINDIRECT);
+                tmp->rtype = expr->rtype;
+
+                tmp = makediadicnode(tmp, expr, EASS);
+                tmp = makediadicnode(tmp, copy, ECOMMA);
+                tmp->rtype = copy->rtype;
+
+                tmp = makemonadicnode(tmp, EINDIRECT);
+                tmp->rtype = expr->rtype;
+                expr = tmp;
+            }
+            if (IS_TYPE_CLASS(expr->rtype)) {
+                CDecl_CompleteType(expr->rtype);
+                if (TYPE_CLASS(expr->rtype)->objcinfo &&
+                    copts.cplusplus &&
+                    (subexpr = CObjC_CheckModernSendMessage(TYPE_CLASS(expr->rtype), expr))) {
+                    return subexpr;
+                }
+
+                if (!(TYPE_CLASS(expr->rtype)->flags & CLASS_COMPLETED)) {
+                    CError_Error(ERR_ILLEGAL_USE_INCOMPLETE_STRUCT_UNION_CLASS, expr->rtype, 0);
+                }
+
+                if ((tk = lex()) == TK_TEMPLATE && (tk = lex()) != TK_IDENTIFIER) {
+                    CError_Error(ERR_IDENTIFIER_EXPECTED);
+                }
+
+                if (CScope_ParseMemberName(TYPE_CLASS(expr->rtype), &pr, FALSE)) {
+                    if (pr.is_destructor) {
+                        if ((tk = lex()) == '(') {
+                            if ((tk = lex()) != ')') {
+                                CError_Error(ERR_RPAREN_EXPECTED);
+                            } else {
+                                tk = lex();
+                            }
+                        } else {
+                            CError_Error(ERR_LPAREN_EXPECTED);
+                        }
+
+                        expr = makemonadicnode(expr, ETYPCON);
+                        expr->rtype = &stvoid;
+                    } else {
+                        expr = checkreference(CExpr_ParseNameResultExpr(&pr, expr, FALSE, FALSE));
+                    }
+                }
+                goto loop;
+            }
+            if (!IS_TYPE_STRUCT(expr->rtype) || TYPE_STRUCT(expr->rtype)->stype > STRUCT_TYPE_MAX) {
+                if (copts.cplusplus && (subexpr = CExpr_DummyDestr(expr))) {
+                    return subexpr;
+                }
+                CError_ErrorSkip(ERR_NOT_STRUCT_UNION_CLASS);
+                return expr;
+            }
+            if (!ENODE_IS(expr, EINDIRECT)) {
+                subexpr = CExpr_NewETEMPNode(expr->rtype, TRUE);
+                copy = lalloc(sizeof(ENode));
+                *copy = *subexpr;
+
+                tmp = makemonadicnode(subexpr, EINDIRECT);
+                tmp->rtype = expr->rtype;
+
+                tmp = makediadicnode(tmp, expr, EASS);
+                tmp = makediadicnode(tmp, copy, ECOMMA);
+                tmp->rtype = copy->rtype;
+
+                tmp = makemonadicnode(tmp, EINDIRECT);
+                tmp->rtype = expr->rtype;
+                expr = tmp;
+            }
+            if ((tk = lex()) != TK_IDENTIFIER) {
+                CError_Error(ERR_IDENTIFIER_EXPECTED);
+                return expr;
+            }
+
+            member = ismember(TYPE_STRUCT(expr->rtype), tkidentifier);
+            if (!member) {
+                if (!expr->rtype->size) {
+                    CError_Error(ERR_ILLEGAL_USE_INCOMPLETE_STRUCT_UNION_CLASS, expr->rtype, 0);
+                } else {
+                    CError_Error(ERR_NOT_STRUCT_UNION_CLASS_MEMBER, tkidentifier->name);
+                }
+                return expr;
+            }
+
+            if (!IS_TYPE_POINTER(expr->data.monadic->rtype)) {
+                CError_ErrorSkip(ERR_NOT_STRUCT_UNION_CLASS);
+                return expr;
+            }
+
+            expr = checkreference(
+                CClass_AccessMember(expr, member->type, member->qual, member->offset)
+            );
+            tk = lex();
+#endif
             goto loop;
 
         case TK_INCREMENT:
@@ -2793,8 +3067,16 @@ dont_do_indirect:
 #define CError_LINE_DELTA 0
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 static ENode* CExpr_ComputeSizeof(Type* type, ENode* operand) {
     ENode* expr;
+#else
+static ENode* CExpr_ParseSizeof(void) {
+    Type* type;
+    ENode* expr;
+
+    type = CExpr_ParseTypeExpression(NULL);
+#endif
 
     if (IS_TYPE_CLASS(type) && TYPE_CLASS(type)->sominfo) {
         CError_Error(ERR_SIZEOF_NOT_SUPPORTED_SOM_CLASSES);
@@ -2804,8 +3086,6 @@ static ENode* CExpr_ComputeSizeof(Type* type, ENode* operand) {
         expr = CExpr_NewTemplDepENode(TDE_SIZEOF);
 #if VERSION == VERSION_WII_1_0RC1
         expr->data.templdep.u.typeexpr.expr = operand;
-#else
-        (void)operand;
 #endif
         expr->data.templdep.u.typeexpr.type = type;
         return expr;
@@ -2831,15 +3111,13 @@ static ENode* CExpr_ComputeSizeof(Type* type, ENode* operand) {
     return intconstnode(CABI_GetSizeTType(), type->size);
 }
 
-static ENode* CExpr_ParseSizeof(void) {
 #if VERSION == VERSION_WII_1_0RC1
+static ENode* CExpr_ParseSizeof(void) {
     ENode* operand = NULL;
     Type* type = CExpr_ParseTypeExpression(NULL, &operand);
     return CExpr_ComputeSizeof(type, operand);
-#else
-    return CExpr_ComputeSizeof(CExpr_ParseTypeExpression(NULL, NULL), NULL);
-#endif
 }
+#endif
 
 SInt32 scansizeof(void) {
     ENode* expr;
@@ -2853,9 +3131,17 @@ SInt32 scansizeof(void) {
     return CInt64_GetULong(&expr->data.intval);
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static ENode* CExpr_ComputeAlignof(Type* type, ENode* operand) {
+#else
+static ENode* CExpr_ParseAlignof(void) {
+    Type* type;
+#endif
     ENode* expr;
     SInt16 align;
+#if VERSION != VERSION_WII_1_0RC1
+    type = CExpr_ParseTypeExpression(NULL);
+#endif
 
     if (IS_TYPE_CLASS(type) && TYPE_CLASS(type)->sominfo) {
         CError_Error(ERR_ALIGNOF_NOT_SUPPORTED_SOM_CLASSES);
@@ -2865,8 +3151,6 @@ static ENode* CExpr_ComputeAlignof(Type* type, ENode* operand) {
         expr = CExpr_NewTemplDepENode(TDE_ALIGNOF);
 #if VERSION == VERSION_WII_1_0RC1
         expr->data.templdep.u.typeexpr.expr = operand;
-#else
-        (void)operand;
 #endif
         expr->data.templdep.u.typeexpr.type = type;
         return expr;
@@ -2886,7 +3170,9 @@ static ENode* CExpr_ComputeAlignof(Type* type, ENode* operand) {
     }
 
     return intconstnode(CABI_GetSizeTType(), align);
+#if VERSION == VERSION_WII_1_0RC1
 }
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
 ENode* CExpr_ComputeSizeOrAlignment(Type* type, ENode* operand, Boolean alignofType) {
@@ -2898,13 +3184,11 @@ ENode* CExpr_ComputeSizeOrAlignment(Type* type, ENode* operand, Boolean alignofT
 }
 #endif
 
-static ENode* CExpr_ParseAlignof(void) {
 #if VERSION == VERSION_WII_1_0RC1
+static ENode* CExpr_ParseAlignof(void) {
     ENode* operand = NULL;
     Type* type = CExpr_ParseTypeExpression(NULL, &operand);
     return CExpr_ComputeAlignof(type, operand);
-#else
-    return CExpr_ComputeAlignof(CExpr_ParseTypeExpression(NULL, NULL), NULL);
 #endif
 }
 
@@ -3066,6 +3350,7 @@ static ENode* CExpr_MakePTDM(ENode* expr) {
 #undef CError_LINE_DELTA
 #define CError_LINE_DELTA -2
 #endif
+#if VERSION == VERSION_WII_1_0RC1
 ENode* CExpr_NewMemberFunctionPointer(Object* method, Type* type, Boolean buildData) {
     TypeMemberFunc* tmethod = TYPE_METHOD(method->type);
     OLinkList* olist;
@@ -3096,6 +3381,7 @@ ENode* CExpr_NewMemberFunctionPointer(Object* method, Type* type, Boolean buildD
     }
     return create_objectnode(dataobj);
 }
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
 Boolean CExpr_MaterializeMemberFunctionLiteral(ENode* expr) {
@@ -3128,6 +3414,13 @@ Boolean CExpr_MaterializeMemberFunctionLiteral(ENode* expr) {
 ENode* getpointertomemberfunc(ENode* expr, Type* type, Boolean buildData) {
     NameSpaceObjectList* list;
     Object* obj;
+#if VERSION != VERSION_WII_1_0RC1
+    Type* ptmtype;
+    TypeMemberFunc* tmethod;
+    OLinkList* olist;
+    Object* dataobj;
+    SInt32 data[3];
+#endif
 
     CError_ASSERT(3444, ENODE_IS(expr, EMEMBER));
 
@@ -3192,9 +3485,39 @@ ENode* getpointertomemberfunc(ENode* expr, Type* type, Boolean buildData) {
         CError_Error(ERR_UNIMPLEMENTED_C_FEATURE);
     }
 
+#if VERSION == VERSION_WII_1_0RC1
     return CExpr_NewMemberFunctionPointer(
         obj, CExpr_NewPTMType(expr->data.emember, obj), buildData
     );
+#else
+    ptmtype = CExpr_NewPTMType(expr->data.emember, obj);
+    tmethod = TYPE_METHOD(obj->type);
+    dataobj = CParser_NewGlobalDataObject(NULL);
+    dataobj->name = CParser_GetUniqueName();
+    dataobj->nspace = cscope_root;
+    dataobj->type = ptmtype;
+    dataobj->sclass = TK_STATIC;
+
+    if (buildData) {
+        data[0] = CTool_EndianConvertWord32(0);
+        if (obj->datatype == DVFUNC) {
+            olist = NULL;
+            data[1] = CTool_EndianConvertWord32(tmethod->vtbl_index);
+            data[2] = CTool_EndianConvertWord32(tmethod->theclass->vtable->offset);
+        } else {
+            data[1] = CTool_EndianConvertWord32(-1);
+            data[2] = CTool_EndianConvertWord32(0);
+            olist = galloc(sizeof(OLinkList));
+            olist->next = NULL;
+            olist->obj = obj;
+            olist->addend = 0;
+            olist->offset = 8;
+        }
+        CInit_DeclareData(dataobj, data, olist, dataobj->type->size);
+    }
+
+    return create_objectnode(dataobj);
+#endif
 }
 #if VERSION == VERSION_GC_1_3_2
 #undef CError_LINE_DELTA
@@ -3370,11 +3693,9 @@ ENode* CExpr_New_EBINNOT_Node(ENode* input) {
 #endif
 #if VERSION == VERSION_WII_1_0RC1
 ENode* CExpr_New_EMONMUL_Node(ENode* expr) {
-#else
-static ENode* CExpr_New_EMONMUL_Node(ENode* expr) {
-#endif
     Conversion conv;
     ENode* node;
+#endif
 
 #if VERSION == VERSION_WII_1_0RC1
     if (CTemplTool_IsTemplateArgumentDependentExpression(expr)) {
@@ -3382,7 +3703,6 @@ static ENode* CExpr_New_EMONMUL_Node(ENode* expr) {
         node->data.templdep.u.monadic = expr;
         return node;
     }
-#endif
     expr = pointer_generation(expr);
     if (copts.cplusplus && CExpr_CheckOperator('*', expr, NULL, &conv)) {
         if ((node = conv.expression)) {
@@ -3400,6 +3720,7 @@ static ENode* CExpr_New_EMONMUL_Node(ENode* expr) {
     CDecl_CompleteType(expr->rtype = TPTR_TARGET(expr->rtype));
     return expr;
 }
+#endif
 
 ENode* unary_expression(void) {
     ENode* expr;
@@ -3506,7 +3827,26 @@ ENode* unary_expression(void) {
 
         case '*':
             tk = lex();
+#if VERSION == VERSION_WII_1_0RC1
             return CExpr_New_EMONMUL_Node(cast_expression());
+#else
+            expr = pointer_generation(cast_expression());
+            if (copts.cplusplus && CExpr_CheckOperator('*', expr, NULL, &conv)) {
+                if ((node = conv.expression)) {
+                    return node;
+                }
+                CError_ASSERT(3842, expr = conv.left);
+            }
+
+            if (!IS_TYPE_POINTER(expr->rtype)) {
+                CError_Error(ERR_POINTER_ARRAY_REQUIRED);
+                return expr;
+            }
+
+            expr = makemonadicnode(expr, EINDIRECT);
+            CDecl_CompleteType(expr->rtype = TPTR_TARGET(expr->rtype));
+            return expr;
+#endif
 
         case '+':
             tk = lex();
@@ -5972,12 +6312,20 @@ static ENode* makepassignmentnode(ENode* left, ENodeType nt, short token) {
     if (IS_TYPE_POINTER_ONLY(left->rtype)) {
         if (IS_TYPE_INT(right->rtype)) {
             if (nt == ESUBASS) {
+#if VERSION == VERSION_WII_1_0RC1
                 left = CExpr_NewPointerSub(left, right);
+#else
+                left = psub(left, right);
+#endif
                 if (ENODE_IS(left, ESUB)) {
                     left->type = ESUBASS;
                 }
             } else {
+#if VERSION == VERSION_WII_1_0RC1
                 left = CExpr_NewPointerAdd(left, right);
+#else
+                left = padd(left, right);
+#endif
                 if (ENODE_IS(left, EADD)) {
                     left->type = EADDASS;
                 }

@@ -61,8 +61,13 @@ IROLinear* BuildOrigIterationCount(IROList* list, IROLoop* loop);
 IROLinear* BuildNewFinalvalue(
     IROLinear* iterCount, UInt32 unrollFactor, IROList* list, IROLoop* loop
 );
+#if VERSION == VERSION_WII_1_0RC1
 Boolean BuildUnrolledBodyEntryTest(
     IROLoop* loop, IROList* list, IROLinear* iterCount, UInt32 unrollFactor, CLabel* label
+#else
+void BuildUnrolledBodyEntryTest(
+    IROList* list, IROLinear* iterCount, UInt32 unrollFactor, CLabel* label
+#endif
 );
 void ChangeInductionReference(IROLinear* first, IROLinear* last, CInt64 val, IROLoop* loop);
 IROLinear* UpdateInductionIncrement(IROLoop* loop, SInt32 value, IROLinear* before);
@@ -671,7 +676,11 @@ static UInt32 UnrollWhileLoop(
     IRO_Paste(list.head, list.tail, fnode2->last);
 
     IRO_InitList(&list);
+#if VERSION == VERSION_WII_1_0RC1
     BuildUnrolledBodyEntryTest(loop, &list, origIterationCount, unrollFactor, lastlabel);
+#else
+    BuildUnrolledBodyEntryTest(&list, origIterationCount, unrollFactor, lastlabel);
+#endif
     IRO_Paste(list.head, list.tail, fnode2->last);
     unrolledBodyEntryTest = list.tail;
 
@@ -1176,9 +1185,13 @@ static UInt32 UnrollForLoop(
     IRO_Paste(list.head, list.tail, fnode2->last);
 
     IRO_InitList(&list);
+#if VERSION == VERSION_WII_1_0RC1
     guardedBodyEntry = BuildUnrolledBodyEntryTest(
         isConstant ? NULL : loop, &list, origIterationCount, unrollFactor, lastlabel
     );
+#else
+    BuildUnrolledBodyEntryTest(&list, origIterationCount, unrollFactor, lastlabel);
+#endif
     IRO_Paste(list.head, list.tail, fnode2->last);
     unrolledBodyEntryTest = list.tail;
 
@@ -2424,8 +2437,13 @@ static void LinearizeUnrolledBodyGuard(IROList* list, IROLinear* bound) {
 }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 Boolean BuildUnrolledBodyEntryTest(
     IROLoop* loop, IROList* list, IROLinear* iterCount, UInt32 unrollFactor, CLabel* label
+#else
+void BuildUnrolledBodyEntryTest(
+    IROList* list, IROLinear* iterCount, UInt32 unrollFactor, CLabel* label
+#endif
 ) {
     IROLinear* value;
     IROLinear* countCopy;
@@ -2489,10 +2507,8 @@ Boolean BuildUnrolledBodyEntryTest(
             return TRUE;
         }
     }
-#else
-    (void)loop;
-#endif
     return FALSE;
+#endif
 }
 
 void ChangeInductionReference(IROLinear* first, IROLinear* last, CInt64 val, IROLoop* loop) {

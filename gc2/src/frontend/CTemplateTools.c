@@ -79,8 +79,8 @@ TemplStack* CTemplTool_GetInstanceContext(const void* owner) {
 }
 #endif
 
-void CTemplTool_PushInstance(TemplStack* saved, TypeClass* tmclass, Object* func) {
 #if VERSION == VERSION_WII_1_0RC1
+void CTemplTool_PushInstance(TemplStack* saved, TypeClass* tmclass, Object* func) {
     TemplStack* stack = galloc(sizeof(TemplStack));
     memclrw(stack, sizeof(TemplStack));
     saved->next = ctempl_curinstance;
@@ -90,8 +90,7 @@ void CTemplTool_PushInstance(TemplStack* saved, TypeClass* tmclass, Object* func
         CTemplTool_CaptureInstance(stack->next);
     }
 #else
-    TemplStack* stack = saved;
-    stack->next = ctempl_curinstance;
+void CTemplTool_PushInstance(TemplStack* stack, TypeClass* tmclass, Object* func) {
 #endif
     if (tmclass) {
         stack->u.theclass = tmclass;
@@ -100,6 +99,9 @@ void CTemplTool_PushInstance(TemplStack* saved, TypeClass* tmclass, Object* func
         stack->u.func = func;
         stack->is_func = TRUE;
     }
+#if VERSION != VERSION_WII_1_0RC1
+    stack->next = ctempl_curinstance;
+#endif
     ctempl_curinstance = stack;
 
     if (++ctempl_instdepth >= 64) {

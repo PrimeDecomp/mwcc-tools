@@ -2272,11 +2272,13 @@ void TypedefDeclInfo(DeclInfo* declinfo, Type* type, UInt32 qual) {
     } else {
         declinfo->thetype = type;
         declinfo->qual |= qual & (Q_ALIGNED_MASK | Q_REFERENCE | Q_PASCAL | Q_VOLATILE | Q_CONST);
-        if (IS_TYPE_ARRAY(type) && !type->size
 #if VERSION == VERSION_WII_1_0RC1
+        if (IS_TYPE_ARRAY(type) && !type->size
             && !CDecl_FindVLAInfo(type)
-#endif
         ) {
+#else
+        if (IS_TYPE_ARRAY(declinfo->thetype) && !declinfo->thetype->size) {
+#endif
             declinfo->thetype = galloc(sizeof(TypePointer));
             *TYPE_POINTER(declinfo->thetype) = *TYPE_POINTER(type);
         }
@@ -4219,28 +4221,56 @@ static void CParser_ParseDeclaration(DeclInfo* di) {
     switch (tk) {
         case TK_AT_INTERFACE:
             CObjC_ParseInterface();
+#if VERSION == VERSION_WII_1_0RC1
             break;
+#else
+            return;
+#endif
         case TK_AT_IMPLEMENTATION:
             CObjC_ParseImplementation();
+#if VERSION == VERSION_WII_1_0RC1
             break;
+#else
+            return;
+#endif
         case TK_AT_PROTOCOL:
             CObjC_ParseProtocol();
+#if VERSION == VERSION_WII_1_0RC1
             break;
+#else
+            return;
+#endif
         case TK_AT_CLASS:
             CObjC_ParseClassDeclaration();
+#if VERSION == VERSION_WII_1_0RC1
             break;
+#else
+            return;
+#endif
         case TK_NAMESPACE:
             CParser_ParseNameSpace(di);
+#if VERSION == VERSION_WII_1_0RC1
             break;
+#else
+            return;
+#endif
         case TK_EXPORT:
             CError_Error(ERR_UNIMPLEMENTED_C_FEATURE);
             if ((tk = lex()) != TK_TEMPLATE) {
                 CError_Error(ERR_DECLARATION_SYNTAX_ERROR);
+#if VERSION == VERSION_WII_1_0RC1
                 break;
+#else
+                return;
+#endif
             }
         case TK_TEMPLATE:
             CTempl_Parse(NULL, 0);
+#if VERSION == VERSION_WII_1_0RC1
             break;
+#else
+            return;
+#endif
         case TK_USING:
             if ((tk = lex()) == TK_NAMESPACE) {
                 tk = lex();
@@ -4248,13 +4278,21 @@ static void CParser_ParseDeclaration(DeclInfo* di) {
             } else {
                 CScope_ParseUsingDeclaration(cscope_current, 0, FALSE);
             }
+#if VERSION == VERSION_WII_1_0RC1
             break;
+#else
+            return;
+#endif
         case TK_EXTERN:
             if (copts.cplusplus) {
                 di->storageclass = TK_EXTERN;
                 if ((tk = lex()) == TK_STRING) {
                     CParser_ParseLinkageSpecification(di);
+#if VERSION == VERSION_WII_1_0RC1
                     break;
+#else
+                    return;
+#endif
                 }
             }
         default:

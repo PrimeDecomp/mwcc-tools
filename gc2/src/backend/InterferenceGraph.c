@@ -37,28 +37,46 @@ int interferes(UInt32 a, UInt32 b) {
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static void buildinterferencematrix(UInt32* vec) {
+#else
+static void buildinterferencematrix(void) {
+#endif
     PCodeBlock* block;
     PCode* instr;
     PCodeArg* op;
+#if VERSION != VERSION_WII_1_0RC1
+    UInt32* vec;
+#endif
     UInt32 i;
     UInt32 j;
     short reg;
 
     UInt32 regs = used_virtual_registers[coloring_class];
+#if VERSION == VERSION_WII_1_0RC1
     UInt32 realRegs = n_real_registers[coloring_class];
     bitvectorinitialize(interferencematrix, (regs * regs) / 2, 0);
-#if VERSION == VERSION_WII_1_0RC1
     bitvectorinitialize(pinned_call_registers, regs, 0);
+#else
+    interferencematrix = oalloc(4 * ((((regs * regs) / 2) + 31) >> 5));
+    bitvectorinitialize(interferencematrix, (regs * regs) / 2, 0);
+
+    for (i = 0; i < 32; i++) {
+        for (j = 0; j < 32; j++) {
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
     for (i = 0; i < realRegs; i++) {
         for (j = 0; j < realRegs; j++) {
+#endif
             if (i != j) {
                 makeinterfere(i, j);
             }
         }
     }
+#if VERSION != VERSION_WII_1_0RC1
+    vec = oalloc(4 * ((regs + 31) >> 5));
+#endif
 
     for (block = pcbasicblocks; block; block = block->nextBlock) {
         bitvectorcopy(vec, liveinfo[block->blockIndex].out, regs);
@@ -179,9 +197,18 @@ static Boolean coalescenodes(void) {
     short path2;
     short node1;
     short node2;
+#if VERSION == VERSION_WII_1_0RC1
     Boolean changed = FALSE;
 
     regs = used_virtual_registers[coloring_class];
+#else
+    regs = used_virtual_registers[coloring_class];
+    coalesced = oalloc(sizeof(SInt16) * regs);
+
+    for (i = 0; i < regs; i++) {
+        coalesced[i] = i;
+    }
+#endif
 
     for (block = pcbasicblocks; block; block = block->nextBlock) {
         for (instr = block->firstPCode; instr; instr = instr->nextPCode) {
@@ -232,7 +259,9 @@ static Boolean coalescenodes(void) {
                         }
 
                         coalesced[node2] = node1;
+#if VERSION == VERSION_WII_1_0RC1
                         changed = TRUE;
+#endif
                         for (i = 0; i < regs; i++) {
                             if (interferes(node2, i)) {
                                 makeinterfere(node1, i);
@@ -259,7 +288,9 @@ static Boolean coalescenodes(void) {
             }
         }
     }
+#if VERSION == VERSION_WII_1_0RC1
     return changed;
+#endif
 }
 
 static void buildadjacencyvectors(void) {
@@ -402,38 +433,42 @@ static void findrematerializations(void) {
 }
 
 void buildinterferencegraph(Object* proc) {
+#if VERSION == VERSION_WII_1_0RC1
     UInt32 regs = used_virtual_registers[coloring_class];
     UInt32* live = oalloc(4 * ((regs + 31) >> 5));
     UInt32 i;
+#else
+    int regs = used_virtual_registers[coloring_class];
+#endif
 
     computelivevariables(proc);
     eliminatedeadcode();
+#if VERSION == VERSION_WII_1_0RC1
     coalesced = oalloc(sizeof(*coalesced) * regs);
     for (i = 0; i < regs; i++) {
         coalesced[i] = i;
     }
     interferencematrix = oalloc(4 * ((((regs * regs) / 2) + 31) >> 5));
-#if VERSION == VERSION_WII_1_0RC1
     pinned_call_registers = oalloc(4 * ((regs + 31) >> 5));
-#endif
     for (;;) {
-#if VERSION == VERSION_WII_1_0RC1
         filter_undefined_live_registers();
-#endif
         buildinterferencematrix(live);
+#else
+    buildinterferencematrix();
+#endif
         if (copts.debuglisting) {
             pclistinterferences(register_class_format[coloring_class], regs);
         }
+#if VERSION == VERSION_WII_1_0RC1
         if (!coalescenodes()) {
             break;
         }
-#if VERSION == VERSION_WII_1_0RC1
         /* The rewritten operands can remove interference for another move. */
         computelivevariables(proc);
-#else
-        break;
-#endif
     }
+#else
+    coalescenodes();
+#endif
     buildadjacencyvectors();
     findrematerializations();
 }

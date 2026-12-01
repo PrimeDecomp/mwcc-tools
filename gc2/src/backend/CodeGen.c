@@ -483,13 +483,15 @@ static void allocate_local_GPRs(void) {
                 if (!vi->reg && vi->used && !vi->noregister) {
                     if (!OBJ_GET_TARGET_VOLATILE(obj) &&
                         vi->usage >= winning_usage &&
-                        vi->usage >= local_cutoff) {
 #if VERSION == VERSION_WII_1_0RC1
+                        vi->usage >= local_cutoff) {
                         if (Registers_ClassForType(type) == RegClass_GPR &&
-#else
-                        if ((TYPE_FITS_IN_REGISTER(type) || TYPE_IS_SOFT_FLOAT(type)) &&
-#endif
                             (!TYPE_IS_GPR_PAIR(type) || TYPE_IS_DPFP(type) || assignable_registers[RegClass_GPR] >= 2)) {
+#else
+                        vi->usage >= 2) {
+                        if ((TYPE_FITS_IN_REGISTER(type) || TYPE_IS_SOFT_FLOAT(type)) &&
+                            (!TYPE_IS_GPR_PAIR(type) || assignable_registers[RegClass_GPR] >= 2)) {
+#endif
                             winning_obj = obj;
                             winning_usage = vi->usage;
                         }
@@ -504,7 +506,11 @@ static void allocate_local_GPRs(void) {
                 vi->usage = 100000;
             }
             if (!vi->reg && vi->used) {
+#if VERSION == VERSION_WII_1_0RC1
                 if (vi->usage >= winning_usage && vi->usage >= toc_cutoff) {
+#else
+                if (vi->usage >= winning_usage && vi->usage >= 3) {
+#endif
                     winning_obj = obj;
                     winning_usage = vi->usage;
                 }
@@ -580,10 +586,11 @@ static void allocate_local_FPRs(void) {
                 if (!vi->reg && vi->used && !vi->noregister) {
                     if (!OBJ_GET_TARGET_VOLATILE(obj) &&
                         vi->usage >= winning_usage &&
-                        vi->usage >= local_cutoff) {
 #if VERSION == VERSION_WII_1_0RC1
+                        vi->usage >= local_cutoff) {
                         if (Registers_ClassForType(type) == RegClass_FPR) {
 #else
+                        vi->usage >= 2) {
                         if ((IS_TYPE_VEC2X32FLOAT(type) && copts.processor == CPU_PPCGEKKO) ||
                             (obj->type->type == TYPEFLOAT && !IS_TYPE_VEC2X32FLOAT(obj->type))) {
 #endif
@@ -660,10 +667,11 @@ static void allocate_local_VRs(void) {
                 if (!vi->reg && vi->used && !vi->noregister) {
                     if (!OBJ_GET_TARGET_VOLATILE(obj) &&
                         vi->usage >= winning_usage &&
-                        vi->usage >= local_cutoff) {
 #if VERSION == VERSION_WII_1_0RC1
+                        vi->usage >= local_cutoff) {
                         if (Registers_ClassForType(obj->type) == RegClass_VR) {
 #else
+                        vi->usage >= 2) {
                         if (IS_TYPE_VECTOR(obj->type)) {
 #endif
                             winning_obj = obj;
@@ -1915,9 +1923,11 @@ void CodeGen_Generator(
         if (copts.schedule_factor == 0 && copts.optimizationlevel > 1) {
             peepholemergeblocks(func, FALSE);
         }
-        peepholeoptimizeforward(func, TRUE);
 #if VERSION == VERSION_WII_1_0RC1
+        peepholeoptimizeforward(func, TRUE);
         peepholeoptimizeprecolor(func);
+#else
+        peepholeoptimizeforward(func);
 #endif
         if (ORACLE_LISTING(copts.debuglisting)) {
             pclistblocks(CMangler_GetLinkName(func)->name, "AFTER PEEPHOLE FORWARD");
@@ -2856,7 +2866,11 @@ static void pragma_branch_range(UInt32* range, UInt32 maximum, UInt32 defaultRan
 }
 #endif
 
+#if VERSION == VERSION_WII_1_0RC1
 void CodeGen_ParsePragma(HashNameNode* name, const FileOffsetInfo* source) {
+#else
+void CodeGen_ParsePragma(HashNameNode* name) {
+#endif
     short t;
     SInt32 value;
     const char* str;

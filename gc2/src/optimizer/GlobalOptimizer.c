@@ -33,7 +33,11 @@ static void optimizelevel3(Object* func) {
             peepholemergeblocks(func, FALSE);
         }
 
+#if VERSION == VERSION_WII_1_0RC1
         peepholeoptimizeforward(func, FALSE);
+#else
+        peepholeoptimizeforward(func);
+#endif
         if (ORACLE_LISTING(copts.debuglisting)) {
             pclistblocks(CMangler_GetLinkName(func)->name, "AFTER PEEPHOLE FORWARD");
         }
@@ -109,7 +113,11 @@ static void optimizelevel3(Object* func) {
             peepholemergeblocks(func, FALSE);
         }
 
+#if VERSION == VERSION_WII_1_0RC1
         peepholeoptimizeforward(func, FALSE);
+#else
+        peepholeoptimizeforward(func);
+#endif
         if (ORACLE_LISTING(copts.debuglisting)) {
             pclistblocks(CMangler_GetLinkName(func)->name, "AFTER PEEPHOLE FORWARD 2");
         }
@@ -130,7 +138,11 @@ static void optimizelevel4(Object* func) {
             peepholemergeblocks(func, FALSE);
         }
 
+#if VERSION == VERSION_WII_1_0RC1
         peepholeoptimizeforward(func, FALSE);
+#else
+        peepholeoptimizeforward(func);
+#endif
         if (ORACLE_LISTING(copts.debuglisting)) {
             pclistblocks(CMangler_GetLinkName(func)->name, "AFTER PEEPHOLE FORWARD");
         }
@@ -221,7 +233,11 @@ static void optimizelevel4(Object* func) {
             peepholemergeblocks(func, FALSE);
         }
 
+#if VERSION == VERSION_WII_1_0RC1
         peepholeoptimizeforward(func, FALSE);
+#else
+        peepholeoptimizeforward(func);
+#endif
         if (ORACLE_LISTING(copts.debuglisting)) {
             pclistblocks(CMangler_GetLinkName(func)->name, "AFTER PEEPHOLE FORWARD 2");
         }

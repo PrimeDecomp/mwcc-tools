@@ -843,9 +843,13 @@ static void memoryoperand(IAOperand* op, InlineAsm* ia, Boolean allowBaseReg, in
     }
 }
 
+#if VERSION == VERSION_WII_1_0RC1
 static IAOperand* parse_displacement_operand(
     IAOperand* op, InlineAsm* ia, int effect, SInt32 scale
 ) {
+#else
+static IAOperand* parse_displacement_operand(IAOperand* op, InlineAsm* ia, int effect) {
+#endif
     IAExpr expr;
     SInt32 value;
 
@@ -856,7 +860,11 @@ static IAOperand* parse_displacement_operand(
     } else {
         value = InlineAsm_GetExprValue(&expr);
     }
+#if VERSION == VERSION_WII_1_0RC1
     if (scale == 1 && (value < -0x800 || value > 0x7FF)) {
+#else
+    if (value < -0x800 || value > 0x7FF) {
+#endif
         CError_Error(ERR_NUMBER_OUT_RANGE);
     }
 
@@ -874,6 +882,7 @@ static IAOperand* parse_displacement_operand(
             CError_Error(ERR_RPAREN_EXPECTED);
         }
         tk = lex();
+#if VERSION == VERSION_WII_1_0RC1
     } else if (scale > 1) {
         op->type = IAOpnd_Reg;
         op->u.reg.rclass = RegClass_GPR;
@@ -882,12 +891,15 @@ static IAOperand* parse_displacement_operand(
         op->u.reg.object = NULL;
         op++;
         ia->argcount++;
+#endif
     } else {
         CError_Error(ERR_LPAREN_EXPECTED);
+#if VERSION == VERSION_WII_1_0RC1
     }
 
     if (scale > 1 && (value < 0 || value > 31 * scale || value % scale)) {
         CError_Error(ERR_NUMBER_OUT_RANGE);
+#endif
     }
     op->type = IAOpnd_Imm;
     op->u.imm.value = value;
@@ -1530,7 +1542,11 @@ static InlineAsm* InlineAsm_ScanAssemblyOperands(IAMnemonic* mnemonic) {
                     case PC_PSQ_STU:
                     case PC_PSQ_STX:
                     case PC_PSQ_STUX:
+#if VERSION == VERSION_WII_1_0RC1
                         op = parse_displacement_operand(op, ia, effect2, 1);
+#else
+                        op = parse_displacement_operand(op, ia, effect2);
+#endif
                         break;
                     default:
                         memoryoperand(op, ia, TRUE, effect2);
