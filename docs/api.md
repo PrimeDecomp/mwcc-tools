@@ -461,6 +461,7 @@ Parameters:
 | `files` | `{string: string}` |  |
 | `inline_max_size` | `integer` |  |
 | `function` | `string` |  |
+| `evidence` | `boolean` | Also capture register births, operand names and backend pass snapshots. |
 | `load` | `string` | ... or a saved trace: PREFIX.trace (with PREFIX.o and PREFIX.manifest.json when there), and its version. |
 | `version` | `string` |  |
 | `target_asm` | `string` | The target's asm (default: the unit's, beside its target object). |
@@ -640,7 +641,7 @@ Result:
 
 #### `trace.realize`
 
-a model edit of a function's colouring (trace.search's) as bounded source variants of the vregs it edits: experiment.run's candidates, each labelled `suggested`.
+turn a colouring replay into bounded source variants, with optional GC/2.7 compiler measurements.
 
 Parameters:
 
@@ -650,7 +651,8 @@ Parameters:
 | `function` | `string` |  |
 | `class` | `string` | GPR (default), FPR, VR or CR. |
 | `edits` | `[any]` | **required**; One solution's edits, as `trace.search` gives them (`["move", 97, "after", 33]`, ...). |
-| `limit` | `integer` | The candidates kept (default 32), taken from the edits in turn. |
+| `limit` | `integer` | The candidates kept (default 8 for GC/2.7 numbering replays, 32 otherwise). |
+| `evaluate` | [`EvaluateParams`](#type-evaluateparams) | Compile the captured source and its candidates with this unit's build recipe. |
 | `text` | `boolean` | Give the report's lines (`text`). |
 
 Result:
@@ -660,11 +662,12 @@ Result:
 | `function` | `string` | **required** |
 | `class` | `string` | **required** |
 | `file` | `string` | **required**; The file the candidates change, as an experiment's plan names it. |
-| `vregs` | `[any]` | **required**; What each vreg the edits name is in the source: its name, kind, declaration and lines. |
+| `vregs` | `[any]` | **required**; Source and provenance evidence for the virtual registers named by the replay. |
 | `candidates` | `[any]` | **required**; `experiment.run`'s candidates (`space: {"list": candidates}`), complete files each labelled `suggested`. |
 | `changes` | `{string: any}` | **required**; Each candidate's change, by name: the lines it changes, before and after. |
 | `skipped` | `[string]` | **required**; What no rewrite was found for, and why. |
 | `found` | `integer` | **required**; The variants found before `limit` kept some. |
+| `evaluation` | [`Evaluation`](#type-evaluation) | Allocation replay, control comparison and measured candidate effects, when requested. |
 | `text` | `[string]` |  |
 
 ### inline
@@ -1297,6 +1300,23 @@ Result:
 | `cancelled` | `boolean` | **required** |
 | `object` | [`ObjectInfo`](#type-objectinfo) |  |
 | `trace_bytes` | `integer` | **required**; The trace's size (a traced compile). |
+
+<a id="type-evaluateparams"></a>**`EvaluateParams`**
+
+| field | type | |
+|---|---|---|
+| `handle` | `string` | A unit.load handle, or project and unit below. |
+| `project` | `string` |  |
+| `unit` | `string` |  |
+| `timeout_ms` | `integer` |  |
+
+<a id="type-evaluation"></a>**`Evaluation`**
+
+| field | type | |
+|---|---|---|
+| `control` | `any` | **required** |
+| `replay` | `any` | **required** |
+| `candidates` | `{string: any}` | **required** |
 
 <a id="type-failure"></a>**`Failure`**: A unit that could not be compiled, and why.
 

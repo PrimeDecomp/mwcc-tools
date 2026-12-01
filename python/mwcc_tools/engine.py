@@ -262,10 +262,12 @@ class Trace:
         """OPTIONS: iterations, seed, restarts, top, fixed, nodes, kinds."""
         return self._call('trace.search', function, class_, wants=wants or {}, text=text, **options)
 
-    def realize(self, function, edits, class_=None, limit=None, text=False):
-        """One solution's EDITS (search's `exact` or `best`) as source variants of the traced text: the result's
-        `candidates` are an experiment's space (`{'list': result['candidates']}`), each labelled `suggested`."""
+    def realize(self, function, edits, class_=None, limit=None, text=False, evaluate=None):
+        """Return source variants for one solution's EDITS. Pass a Unit as EVALUATE to verify the build control
+        and measure each GC/2.7 numbering variant. The resulting candidates also work with Unit.experiment."""
         params = {'edits': list(edits), 'text': text}
         if limit is not None:
             params['limit'] = limit
+        if evaluate is not None:
+            params['evaluate'] = {'handle': evaluate.handle} if isinstance(evaluate, Unit) else evaluate
         return self._call('trace.realize', function, class_, **params)

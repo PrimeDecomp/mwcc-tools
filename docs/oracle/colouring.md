@@ -187,8 +187,29 @@ Use it to see what a source change did to the graph, and to carry `wants` or edi
 
 ### `trace.realize`
 
-Turns one solution's edits (`search`'s `exact` or `best`) into source variants of the traced text: `experiment.run`
-candidates, each labelled `suggested` with the edit it realizes. Evaluate them like any others:
+For GC/2.7 numbering replays, `trace.realize` follows a graph node to its register birth and reaching
+definition, then follows that definition through backend pass snapshots to a named source operand or local.
+The `vregs` report includes those identities, the observed passes and any missing evidence. The `changes`
+report includes the source expression and the patch for each hypothesis. If a capture cannot establish the
+expression, the tool skips the edit.
+
+```python
+trace = Trace(engine, unit, function='SetupHintNavigation', evidence=True)
+found = trace.search('SetupHintNavigation', class_='GPR')['result']
+realized = trace.realize('SetupHintNavigation', found['exact'][0]['edits'],
+                         class_='GPR', evaluate=unit, text=True)
+```
+
+`evaluate` accepts a `Unit`, or a dictionary with a `handle` or `unit` and optional `project`.
+It also works with a saved trace whose source and object are available. The tool recompiles the captured
+source with the unit's Ninja flags and checks the result against the build object and captured allocation.
+When the control verifies, it compiles and traces the source patches with the same recipe. For each trial
+`evaluation.candidates` gives the observed register-order changes, replayed versus emitted registers,
+first divergence across the recorded IRO and backend snapshots, and the changed instruction words and
+relocations. The two-edit case includes combined trials when the source patches are disjoint.
+Cross-compile mappings use `trace.remap` correspondence, with unknown mappings reported as indeterminate.
+
+Results still contain the `experiment.run` candidate list, with each candidate labelled `suggested`:
 
 ```python
 found = trace.search('RenderParticlesIndirectTexture', text=True)['result']
@@ -197,9 +218,8 @@ rows = list(unit.experiment('runs/realize', {'list': realized['candidates']},
                             baseline={unit.info['source']: traced_text}, symbols=[link]))
 ```
 
-It finds each vreg in the function's own body: its definitions and uses (the trace's instruction lines) and its
-name and kind (`views.cse`'s: a local of the source, a common subexpression's temporary, another temporary).
-`vregs` reports them, and `skipped` what no rewrite was found for. The rewrites, by edit:
+The other compiler versions and non-numbering suggestions use the original source heuristics. They find
+definitions and uses by trace line and use the register names from `views.cse`. The available rewrites are:
 
 | Edit | Rewrites |
 |---|---|
@@ -209,8 +229,9 @@ name and kind (`views.cse`'s: a local of the source, a common subexpression's te
 | `degree +`, `neighbours +`, `link` | a use extended: the statement of its last use swapped with the next |
 | `degree -`, `neighbours -`, `unlink` | the definition split (`x = a + b;` as `x = a; x += b;`), started later, or a part of it named |
 
-`limit` (default 32) caps the candidates, taken from the edits in turn. A trace keeps the text it compiled (a
-saved one in `PREFIX.source`), so the variants are of that text, not of the disk's.
+`limit` caps the candidates, taken from the edits in turn. The GC/2.7 evidence workflow defaults to eight
+candidates and caps explicit limits at 32. The original source heuristics default to 32. The trace's captured
+source (saved as `PREFIX.source`) supplies the text for the variants.
 
 The rewrites read the source as text: a variant that does not compile is reported as such by its row. Statements
 are only swapped when neither has a call and they share no identifier, so the swap keeps the meaning. The other
