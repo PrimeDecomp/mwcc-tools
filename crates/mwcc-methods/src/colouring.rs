@@ -53,6 +53,9 @@ pub struct LoadParams {
     pub files: BTreeMap<String, Option<String>>,
     pub inline_max_size: Option<u32>,
     pub function: Option<String>,
+    /// Also capture register births, operand names and backend pass snapshots.
+    #[serde(default)]
+    pub evidence: bool,
     /// ... or a saved trace: PREFIX.trace (with PREFIX.o and PREFIX.manifest.json when there), and its version.
     pub load: Option<String>,
     pub version: Option<String>,
@@ -165,8 +168,12 @@ fn load(call: &mut Call<'_>, params: LoadParams) -> Result<LoadResult> {
         )?;
         let options = TraceOptions {
             cse: true,
+            backend: params.evidence,
+            stages: params.evidence,
+            listing: params.evidence,
+            names: params.evidence,
             // (one function's records, unless the trace is saved for later)
-            functions: if params.save.is_none() {
+            functions: if params.save.is_none() || params.evidence {
                 params.function.iter().cloned().collect()
             } else {
                 vec![]

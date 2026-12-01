@@ -1,6 +1,7 @@
-//! `trace.realize`: a model edit of a function's colouring (as `trace.search` gives it) turned into bounded source
-//! variants of the vregs it edits, each labelled `suggested` (the edit it realizes) and evaluated by
-//! `experiment.run` like any other candidate. The vregs are found in the traced source through their definitions
+//! `trace.realize` turns colouring edits into bounded source variants with optional compiler measurements.
+//! GC/2.7 numbering replays use the register and instruction provenance in `evidence`.
+//!
+//! The older heuristics find vregs in the traced source through their definitions
 //! and uses (the trace's instruction lines, inside the function's own braces) and their names (`--cse`'s: a local
 //! of the source, a common subexpression's temporary, or another temporary). The rewrites, by edit:
 //!
@@ -40,6 +41,8 @@ use std::{
     sync::LazyLock,
 };
 
+mod evidence;
+
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealizeParams {
@@ -51,8 +54,10 @@ pub struct RealizeParams {
     /// One solution's edits, as `trace.search` gives them (`["move", 97, "after", 33]`, ...).
     #[schemars(with = "Vec<Value>")]
     pub edits: Vec<Value>,
-    /// The candidates kept (default 32), taken from the edits in turn.
+    /// The candidates kept (default 8 for GC/2.7 numbering replays, 32 otherwise).
     pub limit: Option<usize>,
+    /// Compile the captured source and its candidates with this unit's build recipe.
+    pub evaluate: Option<evidence::EvaluateParams>,
     /// Give the report's lines (`text`).
     #[serde(default)]
     pub text: bool,
@@ -64,7 +69,7 @@ pub struct RealizeResult {
     pub class: String,
     /// The file the candidates change, as an experiment's plan names it.
     pub file: String,
-    /// What each vreg the edits name is in the source: its name, kind, declaration and lines.
+    /// Source and provenance evidence for the virtual registers named by the replay.
     #[schemars(with = "Vec<Value>")]
     pub vregs: Vec<Value>,
     /// `experiment.run`'s candidates (`space: {"list": candidates}`), complete files each labelled `suggested`.
@@ -77,6 +82,9 @@ pub struct RealizeResult {
     pub skipped: Vec<String>,
     /// The variants found before `limit` kept some.
     pub found: usize,
+    /// Allocation replay, control comparison and measured candidate effects, when requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evaluation: Option<evidence::Evaluation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<Vec<String>>,
 }
@@ -1176,6 +1184,17 @@ fn realize(call: &mut Call<'_>, params: RealizeParams) -> Result<RealizeResult> 
     let names = function.map(cse::names).transpose()?.unwrap_or_default();
     let edits = edits(&params.edits)?;
     ensure!(!edits.is_empty(), "no edits to realize");
+    if input.version == mwcc_oracle_core::version::Version::Gc27
+        && edits
+            .iter()
+            .all(|edit| matches!(edit, Edit::Move { .. } | Edit::Order(_)))
+    {
+        return evidence::realize(call, &params, &input, allocation, round, &edits, file);
+    }
+    ensure!(
+        params.evaluate.is_none(),
+        "realize evaluation needs a GC/2.7 register numbering replay"
+    );
     let code = Code::new(source);
     let short = source_function_name(&allocation.before.function, &allocation.before.link);
     let all_lines: BTreeSet<usize> = allocation
@@ -1500,6 +1519,7 @@ fn realize(call: &mut Call<'_>, params: RealizeParams) -> Result<RealizeResult> 
         changes,
         skipped,
         found,
+        evaluation: None,
         text,
     })
 }
@@ -1507,7 +1527,7 @@ fn realize(call: &mut Call<'_>, params: RealizeParams) -> Result<RealizeResult> 
 pub(crate) fn methods() -> Vec<Method> {
     vec![crate::method!(
         "trace.realize",
-        "a model edit of a function's colouring (trace.search's) as bounded source variants of the vregs it edits: experiment.run's candidates, each labelled `suggested`",
+        "turn a colouring replay into bounded source variants, with optional GC/2.7 compiler measurements",
         RealizeParams,
         RealizeResult,
         realize
