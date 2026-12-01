@@ -2173,8 +2173,11 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
                                        data: u32|
      -> u32 {
         let pattern = read_string(c, pattern)?;
+        // (a search for `dir\` finds nothing, as in Win32; the failure is a handle's, not a BOOL's: the linker
+        // takes 0 for a search it then reads a name from)
         if pattern.ends_with(['\\', '/']) {
-            return fail(c, ERROR_FILE_NOT_FOUND);
+            c.data_mut().last_error = ERROR_FILE_NOT_FOUND;
+            return Ok(INVALID_HANDLE_VALUE);
         }
         let (directory, wildcard) = match pattern.rfind(['\\', '/']) {
             Some(i) => (pattern[..i + 1].to_owned(), pattern[i + 1..].to_owned()),
@@ -2463,6 +2466,42 @@ mod tests {
         assert_eq!(default_memory_mb("Z:/build/MWLDEPPC.EXE"), 2048);
         assert_eq!(default_memory_mb(r"C:\mwld\mwcceppc.exe"), 1024);
         assert_eq!(default_memory_mb(""), 1024);
+    }
+
+    #[test]
+    fn a_search_for_a_directory_with_a_separator_gives_no_handle() {
+        let directory = std::env::temp_dir();
+        let request = Request {
+            args: &[],
+            directory: &directory,
+            environment: &[],
+            program: "mwldeppc.exe",
+            version_info: &[],
+            timeout: None,
+            cancel: None,
+        };
+        let engine = Engine::default();
+        let mut store = Store::new(&engine, State::new(&request.as_run()));
+        let memory = Memory::new(&mut store, wasmtime::MemoryType::new(1, None)).unwrap();
+        store.data_mut().memory = Some(memory);
+        let mut linker = Linker::new(&engine);
+        imports(&mut linker).unwrap();
+        let find = linker
+            .get(&mut store, "env", "FindFirstFileA")
+            .unwrap()
+            .into_func()
+            .unwrap()
+            .typed::<(u32, u32), u32>(&store)
+            .unwrap();
+        for pattern in [&b"C:\\build\\\0"[..], b"build/\0"] {
+            memory.write(&mut store, 16, pattern).unwrap();
+            store.data_mut().last_error = 0;
+            assert_eq!(
+                find.call(&mut store, (16, 1024)).unwrap(),
+                INVALID_HANDLE_VALUE
+            );
+            assert_eq!(store.data().last_error, ERROR_FILE_NOT_FOUND);
+        }
     }
 
     #[test]
