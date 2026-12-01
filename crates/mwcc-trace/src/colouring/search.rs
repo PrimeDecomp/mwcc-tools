@@ -81,32 +81,105 @@ pub struct Forced {
     pub spilled: Vec<u32>,
     pub exact: bool,
 }
+/// Colours the replayed order with the claims reordered by their target registers, highest first (select claims from
+/// the highest register down in colouring order). It tries two orders, as each gives the target where the other
+/// doesn't, and keeps the one with fewer registers wrong, the first on a tie:
+///
+/// * [`by_target`]: every node with a non-volatile target, in their places, ordered by target.
+/// * [`by_claimer`]: only each register's claimer, with the other nodes of that target (its sharers) left in place.
+///
+/// Not exact says only that neither order gives the target: another order may still, as these two reorder only the
+/// nodes with non-volatile targets.
 pub fn force(problem: &Problem<'_>) -> Result<Forced> {
-    let claims =
-        |i: &u32| problem.targets.get(i).copied().unwrap_or(-1) >= floor(problem.class) as i32;
+    let first = coloured(problem, by_target(problem))?;
+    if first.exact {
+        return Ok(first);
+    }
+    let second = coloured(problem, by_claimer(problem))?;
+    let missed = |f: &Forced| f.wrong.len() + f.spilled.len();
+    Ok(if missed(&second) < missed(&first) {
+        second
+    } else {
+        first
+    })
+}
+
+/// The replayed order with the nodes of MOVING in their places, in the order of RANKED.
+fn placed(problem: &Problem<'_>, moving: &BTreeSet<u32>, ranked: Vec<u32>) -> Vec<u32> {
+    let mut ranked = ranked.into_iter();
+    problem
+        .base
+        .replay
+        .order
+        .iter()
+        .map(|i| {
+            if moving.contains(i) {
+                ranked.next().unwrap()
+            } else {
+                *i
+            }
+        })
+        .collect()
+}
+
+/// The replayed order with every node that has a non-volatile target in their places, ordered by target, highest
+/// first. Each sharer comes after its claimer and before the next claim, so it can't take a lower non-volatile
+/// register that no neighbour holds yet. But a sharer moved earlier, with fewer neighbours coloured, can take a
+/// volatile register instead.
+pub fn by_target(problem: &Problem<'_>) -> Vec<u32> {
+    let floor = floor(problem.class) as i32;
     let mut ranked: Vec<_> = problem
         .base
         .replay
         .order
         .iter()
         .copied()
-        .filter(claims)
+        .filter(|i| problem.targets.get(i).copied().unwrap_or(-1) >= floor)
         .collect();
     ranked.sort_by_key(|i| -problem.targets[i]);
-    let mut ranked = ranked.into_iter();
-    let order: Vec<_> = problem
-        .base
-        .replay
-        .order
-        .iter()
-        .map(|i| {
-            if claims(i) {
-                ranked.next().unwrap()
-            } else {
-                *i
-            }
-        })
-        .collect();
+    let moving = ranked.iter().copied().collect();
+    placed(problem, &moving, ranked)
+}
+
+/// The replayed order with only the claimers (the first node in that order to target each non-volatile register) in
+/// their places, ordered by target, highest first. The sharers stay where they are, except one that its claimer moved
+/// past, which goes to just after the claimer: before the claim, its register isn't free. On an order that already
+/// gives the target, nothing moves.
+pub fn by_claimer(problem: &Problem<'_>) -> Vec<u32> {
+    let ranked = claimers(problem);
+    let claimers: BTreeSet<_> = ranked.iter().copied().collect();
+    let placed = placed(problem, &claimers, ranked);
+    let floor = floor(problem.class) as i32;
+    let mut claimed = BTreeSet::new();
+    let mut passed = BTreeSet::new();
+    for v in &placed {
+        let Some(target) = problem.targets.get(v).copied().filter(|t| *t >= floor) else {
+            continue;
+        };
+        if claimers.contains(v) {
+            claimed.insert(target);
+        } else if !claimed.contains(&target) {
+            passed.insert(*v);
+        }
+    }
+    let mut order = vec![];
+    for v in &placed {
+        if passed.contains(v) {
+            continue;
+        }
+        order.push(*v);
+        if claimers.contains(v) {
+            order.extend(
+                placed
+                    .iter()
+                    .filter(|s| passed.contains(s) && problem.targets[s] == problem.targets[v]),
+            );
+        }
+    }
+    order
+}
+
+fn coloured(problem: &Problem<'_>, order: Vec<u32>) -> Result<Forced> {
     let mut result = select(problem.round, &order, &problem.used, problem.class)?;
     final_colours(problem.round, &mut result.colour);
     let wrong: Vec<_> = problem

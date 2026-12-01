@@ -829,6 +829,7 @@ fn force(call: &mut Call<'_>, params: FunctionParams) -> Result<Report> {
     let cx = context(&input, &params)?;
     let problem = cx.problem()?;
     let forced = search::force(&problem)?;
+    let claimers: BTreeSet<_> = search::claimers(&problem).into_iter().collect();
     let lines = vec![
         cx.head(&problem) + " ==",
         format!(
@@ -836,7 +837,7 @@ fn force(call: &mut Call<'_>, params: FunctionParams) -> Result<Report> {
             forced
                 .order
                 .iter()
-                .filter(|v| cx.claims(problem.targets.get(v).copied().unwrap_or(-1)))
+                .filter(|v| claimers.contains(v))
                 .map(|v| cx.label(*v))
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -845,7 +846,7 @@ fn force(call: &mut Call<'_>, params: FunctionParams) -> Result<Report> {
             "   EXACT: the graph can give the target's colours; only the order is wrong (the numbering or the degrees: search them)".into()
         } else {
             format!(
-                "   still wrong: {}{}: no order of the claims gives the target; the graph must change (its edges or nodes)",
+                "   still wrong: {}{}: neither forced order gives the target; another order may (search the numbering), or the graph must change (its edges or nodes)",
                 forced
                     .wrong
                     .iter()
@@ -1278,7 +1279,7 @@ pub(crate) fn methods() -> Vec<Method> {
         ),
         crate::method!(
             "trace.force",
-            "the claiming nodes ordered by their targets: whether only the order is wrong, or the graph must change",
+            "the claiming nodes ordered by their targets: whether the order alone can give the target",
             FunctionParams,
             Report,
             force

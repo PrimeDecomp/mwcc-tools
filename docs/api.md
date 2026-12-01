@@ -520,7 +520,7 @@ Result:
 
 #### `trace.force`
 
-the claiming nodes ordered by their targets: whether only the order is wrong, or the graph must change.
+the claiming nodes ordered by their targets: whether the order alone can give the target.
 
 Parameters:
 
