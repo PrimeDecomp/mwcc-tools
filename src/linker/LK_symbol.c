@@ -17,6 +17,9 @@ typedef char *va_list;
 extern void CompilerTools_FormatMessageAndLongjmp(int message, int status, ...);
 extern int strcmp(const char *a, const char *b);
 extern unsigned long strlen(const char *s);
+#ifdef NONMATCHING
+extern int strncmp(const char *a, const char *b, unsigned long n);
+#endif
 extern void *memset(void *dst, int c, unsigned long n);
 extern int vsnprintf(char *s, unsigned long n, const char *format, va_list arguments);
 extern void CompilerTools_ReportLimitedDiagnostic(int message, ...);
@@ -51,6 +54,29 @@ static unsigned long LK_Hash(char *name) {
         hash = ((hash >> 27) ^ (hash << 5)) ^ (long)(signed char)name[i];
     return ((hash >> 20) ^ (hash >> 10) ^ hash) & 0xfff;
 }
+
+#ifdef NONMATCHING
+/* (Not the original's: with debugging information nearly every symbol is a ".dwarf." or ".line." one, millions in a
+   big link, and in the one table they made the other symbols' chains a thousand long. They have their own, larger
+   table. A name is always in the same table, so what a lookup finds is unchanged.) */
+#define LK_DEBUG_BUCKETS 0x40000
+static ELPiece *debugSymbols[LK_DEBUG_BUCKETS];
+
+/* The head of NAME's chain. */
+static ELPiece **LK_Chain(char *name) {
+    unsigned long hash;
+    unsigned long length;
+    unsigned long i;
+
+    if (name[0] != '.' || (strncmp(name, ".dwarf.", 7) && strncmp(name, ".line.", 6)))
+        return &data_0049e1c0[LK_Hash(name)];
+    length = strlen(name);
+    hash = length;
+    for (i = 0; i < length; i++)
+        hash = ((hash >> 27) ^ (hash << 5)) ^ (long)(signed char)name[i];
+    return &debugSymbols[((hash >> 18) ^ hash) & (LK_DEBUG_BUCKETS - 1)];
+}
+#endif
 
 #if LINKER >= 27
 unsigned long LK_symbol_layoutFile;
@@ -160,6 +186,9 @@ void LK_symbol_FlushMap(void) {
 /* 0x451f30 */
 void LK_symbol_ClearTable(ELPiece **table) {
     memset(table, 0, 0x1004 * sizeof(ELPiece *));
+#ifdef NONMATCHING
+    memset(debugSymbols, 0, sizeof(debugSymbols));
+#endif
 }
 
 /* The first symbol LK_symbol_Add made. */
@@ -171,15 +200,28 @@ ELPiece *LK_symbol_First(void) {
 /* Makes a symbol of NAME (its object and ELF symbol still to set) in the name hash and the list. */
 /* 0x451dc0 */
 ELPiece *LK_symbol_Add(char *name) {
+#ifdef NONMATCHING
+    ELPiece **chain;
+#else
     unsigned long hash;
+#endif
     ELPiece *piece;
 
+#ifdef NONMATCHING
+    chain = LK_Chain(name);
+#else
     hash = LK_Hash(name);
+#endif
     piece = (ELPiece *)galloc(sizeof(ELPiece));
     memset(piece, 0, sizeof(ELPiece));
     piece->name = name;
+#ifdef NONMATCHING
+    piece->hashNext = *chain;
+    *chain = piece;
+#else
     piece->hashNext = data_0049e1c0[hash];
     data_0049e1c0[hash] = piece;
+#endif
     data_004a21c4 = piece;
     if (!data_004a21c8)
         data_004a21c8 = piece;
@@ -237,7 +279,11 @@ void LK_symbol_MoveToEnd(ELPiece *before, ELPiece *last) {
 ELPiece *LK_symbol_FindInFile(char *name, long file) {
     ELPiece *piece;
 
+#ifdef NONMATCHING
+    for (piece = *LK_Chain(name); piece; piece = piece->hashNext) {
+#else
     for (piece = data_0049e1c0[LK_Hash(name)]; piece; piece = piece->hashNext) {
+#endif
         if (piece->file == file && strcmp(name, piece->name) == 0)
             break;
     }
@@ -250,11 +296,20 @@ ELPiece *LK_symbol_FindGlobal(char *name, long file) {
     ELPiece *piece;
     unsigned char binding;
 
+#ifdef NONMATCHING
+    for (piece = *LK_Chain(name); piece; piece = piece->hashNext) {
+#else
     for (piece = data_0049e1c0[LK_Hash(name)]; piece; piece = piece->hashNext) {
+#endif
         binding = piece->symbol ? piece->symbol->info >> 4 : 0xff;
         if ((unsigned char)(binding - 1) > 1 && piece->file >= 0)
             continue;
+#ifdef NONMATCHING
+        /* (the flag first: a debugging symbol's chain holds a dropped duplicate for each object) */
+        if (!(piece->symbol && (piece->symbol->flags & 0x20)) && strcmp(name, piece->name) == 0)
+#else
         if (strcmp(name, piece->name) == 0 && !(piece->symbol->flags & 0x20))
+#endif
             break;
     }
     return piece;
@@ -265,7 +320,11 @@ ELPiece *LK_symbol_FindGlobal(char *name, long file) {
 ELPiece *LK_symbol_FindAny(char *name) {
     ELPiece *piece;
 
+#ifdef NONMATCHING
+    for (piece = *LK_Chain(name); piece; piece = piece->hashNext) {
+#else
     for (piece = data_0049e1c0[LK_Hash(name)]; piece; piece = piece->hashNext) {
+#endif
         if (strcmp(name, piece->name) == 0)
             break;
     }
@@ -279,7 +338,11 @@ ELPiece *LK_symbol_Find(char *name, long file) {
 
     piece = NULL;
     if (file >= 0) {
+#ifdef NONMATCHING
+        for (piece = *LK_Chain(name); piece; piece = piece->hashNext) {
+#else
         for (piece = data_0049e1c0[LK_Hash(name)]; piece; piece = piece->hashNext) {
+#endif
             if (piece->file == file && strcmp(name, piece->name) == 0 &&
                 (!piece->symbol || !(piece->symbol->flags & 0x20)))
                 break;

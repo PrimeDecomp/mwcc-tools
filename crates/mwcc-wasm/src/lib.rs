@@ -14,7 +14,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     hash::{Hash, Hasher},
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -28,6 +28,7 @@ mod overlay;
 mod persist;
 pub mod pool;
 mod registry;
+use files::Reading;
 pub use files::SharedFiles;
 pub use overlay::Overlay;
 pub use persist::{Candidate, MARKER, Persistent, persistent_source, slot_text};
@@ -195,6 +196,14 @@ enum Handle {
         position: u64,
         written: u64,
     },
+    /// A file read from the disk, of SIZE bytes: one the run does not keep in memory
+    /// ([`files::Files::open_to_read`]).
+    Disk {
+        file: fs::File,
+        size: u64,
+        position: u64,
+        written: u64,
+    },
     Find {
         entries: Vec<Entry>,
         next: usize,
@@ -272,18 +281,31 @@ fn stop_after() -> Option<Duration> {
     })
 }
 
-/// The bytes of memory a run may grow to: `MWCC_WASM_MEMORY_MB` of the host's environment, else 1 GiB.
+/// The bytes of memory a run of PROGRAM may grow to: `MWCC_WASM_MEMORY_MB` of the host's environment, else 2 GiB
+/// for a linker (`mwld…`; a large link with debugging information needs more than 1 GiB) and 1 GiB for any other.
 /// A run that needs more stops with "out of memory".
-pub fn memory_limit() -> usize {
-    static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *LIMIT.get_or_init(|| {
+pub fn memory_limit(program: &str) -> usize {
+    static SET: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    let set = *SET.get_or_init(|| {
         std::env::var(MEMORY_MB)
             .ok()
             .and_then(|v| v.trim().parse::<usize>().ok())
             .filter(|&mb| mb > 0)
-            .unwrap_or(1024)
-            .saturating_mul(1 << 20)
-    })
+    });
+    set.unwrap_or_else(|| default_memory_mb(program))
+        .saturating_mul(1 << 20)
+}
+
+fn default_memory_mb(program: &str) -> usize {
+    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    if name
+        .get(..4)
+        .is_some_and(|start| start.eq_ignore_ascii_case("mwld"))
+    {
+        2048
+    } else {
+        1024
+    }
 }
 
 /// A store for STATE with its memory limit.
@@ -353,7 +375,10 @@ impl State {
             last_error: 0,
             handles: HashMap::new(),
             tls: vec![],
-            heap: Heap::default(),
+            heap: Heap {
+                limit: memory_limit(request.program),
+                ..Heap::default()
+            },
             started: Instant::now(),
             command_line_at: None,
             files: files::Files::new(request.shared_files.cloned()),
@@ -367,7 +392,7 @@ impl State {
             encoded: HashMap::new(),
             consulted: request.record_reads.then(Default::default),
             limits: wasmtime::StoreLimitsBuilder::new()
-                .memory_size(memory_limit())
+                .memory_size(memory_limit(request.program))
                 .build(),
             memory: None,
         }
@@ -404,6 +429,8 @@ struct Heap {
     end: u32,
     /// The highest top since the memory was last restored (persist.rs: what is to be zeroed above the snapshot).
     peak: u32,
+    /// The bytes the memory may grow to ([`memory_limit`]), for the message when it cannot.
+    limit: usize,
 }
 
 /// The compiler trapped (a crash: an access out of bounds, an `abort`, a stack overflow): the trap, and what the run
@@ -647,6 +674,8 @@ impl Compiler {
             },
         };
         let mut state = store.into_data();
+        // (files it left open do not keep the disk's from being changed)
+        state.handles.clear();
         // (what the module wrote reaches the disk now that it has ended: as its process's would, whatever its exit
         // code. A run stopped or trapped leaves the disk as it was)
         let mut exit_code = exit_code;
@@ -891,7 +920,7 @@ impl Heap {
             memory.grow(&mut *store, u64::from(pages)).map_err(|_| {
                 format_err!(
                     "out of memory: more than {} MiB ({MEMORY_MB})",
-                    memory_limit() >> 20
+                    self.limit >> 20
                 )
             })?;
             self.end += pages << 16;
@@ -923,6 +952,33 @@ fn heap_alloc(caller: &mut Caller<'_, State>, size: u32, zero: bool) -> Result<u
         write_bytes(caller, at, &vec![0; size])?;
     }
     Ok(at)
+}
+
+/// Where SetFilePointer leaves a handle open to read a file of END bytes: within the file.
+fn seek_read(position: &mut u64, end: u64, method: u32, distance: i64) -> u64 {
+    let end = end as i64;
+    let to = match method {
+        0 => distance,
+        1 => *position as i64 + distance,
+        _ => end + distance,
+    };
+    *position = to.clamp(0, end) as u64;
+    *position
+}
+
+/// BUFFER filled from FILE at AT, or up to the file's end: how many bytes (`Err`: GetLastError's).
+fn read_at(file: &mut fs::File, at: u64, buffer: &mut [u8]) -> std::result::Result<usize, u32> {
+    file.seek(SeekFrom::Start(at)).map_err(|e| io_error(&e))?;
+    let mut n = 0;
+    while n < buffer.len() {
+        match file.read(&mut buffer[n..]) {
+            Ok(0) => break,
+            Ok(read) => n += read,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(io_error(&e)),
+        }
+    }
+    Ok(n)
 }
 
 // ------------------------------------------------------------------------------------------------ paths
@@ -1718,21 +1774,31 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
             let cached = transcoded
                 .then(|| c.data().encoded.get(&path).cloned())
                 .flatten();
-            let data = match cached {
-                Some(data) => data,
-                None => match c.data_mut().files.contents(&key) {
-                    Ok(bytes) if transcoded => sjis(c.data_mut(), &name, &path, &bytes)?,
-                    Ok(bytes) => bytes,
-                    Err(error) => {
-                        c.data_mut().last_error = error;
-                        return Ok(INVALID_HANDLE_VALUE);
-                    }
+            let reading = match cached {
+                Some(data) => Ok(Reading::Memory(data)),
+                // (a transcoded file is read whole)
+                None if transcoded => match c.data_mut().files.contents(&key) {
+                    Ok(bytes) => Ok(Reading::Memory(sjis(c.data_mut(), &name, &path, &bytes)?)),
+                    Err(error) => Err(error),
                 },
+                None => c.data_mut().files.open_to_read(&key),
             };
-            Handle::Memory {
-                data,
-                position: 0,
-                written,
+            match reading {
+                Ok(Reading::Memory(data)) => Handle::Memory {
+                    data,
+                    position: 0,
+                    written,
+                },
+                Ok(Reading::Disk(file, size)) => Handle::Disk {
+                    file,
+                    size,
+                    position: 0,
+                    written,
+                },
+                Err(error) => {
+                    c.data_mut().last_error = error;
+                    return Ok(INVALID_HANDLE_VALUE);
+                }
             }
         };
         let handle = c.data_mut().open(handle);
@@ -1784,6 +1850,16 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
                 data[..n].copy_from_slice(&contents[start..start + n]);
                 *position += n as u64;
                 Ok(n)
+            }
+            Some(Handle::Disk {
+                file,
+                size,
+                position,
+                ..
+            }) => {
+                let data = target?;
+                let left = size.saturating_sub(*position).min(data.len() as u64) as usize;
+                read_at(file, *position, &mut data[..left]).inspect(|&n| *position += n as u64)
             }
             Some(Handle::File {
                 key,
@@ -1843,7 +1919,7 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
                             }
                         })
                     }
-                    Some(Handle::Memory { .. }) => Err(ERROR_ACCESS_DENIED),
+                    Some(Handle::Memory { .. } | Handle::Disk { .. }) => Err(ERROR_ACCESS_DENIED),
                     _ => Err(ERROR_INVALID_HANDLE),
                 }
             }
@@ -1888,14 +1964,10 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
             },
             // (within the file, as sjiswrap moves in its transcoded ones)
             Some(Handle::Memory { data, position, .. }) => {
-                let end = data.len() as i64;
-                let to = match method {
-                    0 => distance,
-                    1 => *position as i64 + distance,
-                    _ => end + distance,
-                };
-                *position = to.clamp(0, end) as u64;
-                Ok(*position)
+                Ok(seek_read(position, data.len() as u64, method, distance))
+            }
+            Some(Handle::Disk { size, position, .. }) => {
+                Ok(seek_read(position, *size, method, distance))
             }
             _ => Err(ERROR_INVALID_HANDLE),
         };
@@ -1918,6 +1990,7 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
         let size = match state.handles.get(&handle) {
             Some(Handle::File { key, .. }) => state.files.entry(key).ok().map(|e| e.size),
             Some(Handle::Memory { data, .. }) => Some(data.len() as u64),
+            Some(Handle::Disk { size, .. }) => Some(*size),
             _ => None,
         };
         match size {
@@ -1935,7 +2008,7 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
         let state = c.data_mut();
         let result = match state.handles.get(&handle) {
             Some(Handle::File { key, position, .. }) => state.files.set_len(key, *position),
-            Some(Handle::Memory { .. }) => Err(ERROR_ACCESS_DENIED),
+            Some(Handle::Memory { .. } | Handle::Disk { .. }) => Err(ERROR_ACCESS_DENIED),
             _ => Err(ERROR_INVALID_HANDLE),
         };
         match result {
@@ -1952,7 +2025,7 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
         let state = c.data();
         let time = match state.handles.get(&handle) {
             Some(Handle::File { key, .. }) => state.files.entry(key).ok().map(|e| e.written),
-            Some(Handle::Memory { written, .. }) => Some(*written),
+            Some(Handle::Memory { written, .. } | Handle::Disk { written, .. }) => Some(*written),
             _ => None,
         };
         let Some(time) = time else {
@@ -2100,8 +2173,11 @@ fn imports(linker: &mut Linker<State>) -> Result<()> {
                                        data: u32|
      -> u32 {
         let pattern = read_string(c, pattern)?;
+        // (a search for `dir\` finds nothing, as in Win32; the failure is a handle's, not a BOOL's: the linker
+        // takes 0 for a search it then reads a name from)
         if pattern.ends_with(['\\', '/']) {
-            return fail(c, ERROR_FILE_NOT_FOUND);
+            c.data_mut().last_error = ERROR_FILE_NOT_FOUND;
+            return Ok(INVALID_HANDLE_VALUE);
         }
         let (directory, wildcard) = match pattern.rfind(['\\', '/']) {
             Some(i) => (pattern[..i + 1].to_owned(), pattern[i + 1..].to_owned()),
@@ -2382,6 +2458,50 @@ mod tests {
             ..Heap::default()
         };
         (store, memory, heap)
+    }
+
+    #[test]
+    fn a_linker_has_the_larger_default_memory_limit() {
+        assert_eq!(default_memory_mb(r"C:\build\GC\2.7\mwldeppc.exe"), 2048);
+        assert_eq!(default_memory_mb("Z:/build/MWLDEPPC.EXE"), 2048);
+        assert_eq!(default_memory_mb(r"C:\mwld\mwcceppc.exe"), 1024);
+        assert_eq!(default_memory_mb(""), 1024);
+    }
+
+    #[test]
+    fn a_search_for_a_directory_with_a_separator_gives_no_handle() {
+        let directory = std::env::temp_dir();
+        let request = Request {
+            args: &[],
+            directory: &directory,
+            environment: &[],
+            program: "mwldeppc.exe",
+            version_info: &[],
+            timeout: None,
+            cancel: None,
+        };
+        let engine = Engine::default();
+        let mut store = Store::new(&engine, State::new(&request.as_run()));
+        let memory = Memory::new(&mut store, wasmtime::MemoryType::new(1, None)).unwrap();
+        store.data_mut().memory = Some(memory);
+        let mut linker = Linker::new(&engine);
+        imports(&mut linker).unwrap();
+        let find = linker
+            .get(&mut store, "env", "FindFirstFileA")
+            .unwrap()
+            .into_func()
+            .unwrap()
+            .typed::<(u32, u32), u32>(&store)
+            .unwrap();
+        for pattern in [&b"C:\\build\\\0"[..], b"build/\0"] {
+            memory.write(&mut store, 16, pattern).unwrap();
+            store.data_mut().last_error = 0;
+            assert_eq!(
+                find.call(&mut store, (16, 1024)).unwrap(),
+                INVALID_HANDLE_VALUE
+            );
+            assert_eq!(store.data().last_error, ERROR_FILE_NOT_FOUND);
+        }
     }
 
     #[test]

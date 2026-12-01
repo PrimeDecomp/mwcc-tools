@@ -55,7 +55,9 @@ the module of that (`rule wasm_opt`, `wasm_build::OPT_FLAGS`):
   (identical).
 
 CI builds GC 2.7's and 1.3.2's modules, with their linkers, and GC 1.2.5n's on Linux and publishes them with each
-release (`mwcc-wasm-GC_2_7-VERSION.zip`, `mwcc-wasm-GC_1_3_2-VERSION.zip`, `mwcc-wasm-GC_1_2_5n-VERSION.zip`). The
+release (`mwcc-wasm-GC_2_7-VERSION.zip`, `mwcc-wasm-GC_1_3_2-VERSION.zip`, `mwcc-wasm-GC_1_2_5n-VERSION.zip`). There
+it also links an object with each linker it built (`crates/mwcc-wasm/tests/linker.rs`, with `MWCC_TEST_LINKER` naming
+the linker, such as `LD_2_7`; without it the test skips the linkers not built). The
 comparison with the original compiler (the `corpus` commands above, on `tests/fixtures/oracle/sources`) is run
 locally.
 
@@ -456,7 +458,9 @@ changes), and runs each compile on a thread of its own.
     directory. This took an Echoes unit from about 2.7 s to 0.85 s. It reads each file once, at its first open, and
     later opens are served from memory. The linker opens each object seven times: the driver identifies it and
     takes its time, the importer plugin checks its header and reads it for the project's sizes, and the link checks
-    it and reads it again.
+    it and reads it again. A run keeps at most 128 MiB of what it reads (a build's shared files are all kept): a file
+    that would pass that is read from the disk at each use. A link with debugging information reads hundreds of
+    megabytes of objects, and the linker keeps them all in its own memory.
   * What a run creates, writes, deletes or removes stays in memory, and the run sees it from then on: a file it
     reopens, `GetFileAttributesA` and `FindFirstFileA`. It reaches the disk when the module ends (`ExitProcess` or
     its return, whatever the exit code): the directories it created, then the files it deleted, the files it wrote,
@@ -492,8 +496,9 @@ changes), and runs each compile on a thread of its own.
   program, and its `VS_VERSIONINFO` is `source_only::compile_resources`'s, from gc2's `mwcceppc.rc`.
 * `ExitProcess` ends the run with its status.
 * The timeout is wasmtime's epoch interruption, ticked every 10 ms. A cancelled run stops the same way.
-* A run's memory is limited to 1 GiB (`MWCC_WASM_MEMORY_MB`, in MiB). A run that needs more stops with "out of
-  memory: more than N MiB".
+* A run's memory is limited to 1 GiB, a linker's (a program named `mwld…`) to 2 GiB (`MWCC_WASM_MEMORY_MB`, in
+  MiB, sets both). A run that needs more stops with "out of memory: more than N MiB". Echoes' `main.elf` with
+  debugging information (960 objects, 555 MB) takes 1006 MiB of the linker's memory.
 
 ## A project's build: `mwcc-tools run`
 

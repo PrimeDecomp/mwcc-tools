@@ -155,6 +155,27 @@ Boolean ELF_linker_IsELF(char *image) {
     return strncmp(image, "\177ELF", 4) == 0;
 }
 
+#ifdef NONMATCHING
+/* (Not the original's: a link with debugging information makes millions of relocation nodes, and galloc gives each
+   16 bytes for its 12. They are cut from blocks instead, started anew with each link's objects.) */
+#define EL_NODE_BLOCK 0x400
+static ELRelocNode *EL_nodes;
+static unsigned long EL_nodesLeft;
+
+static ELRelocNode *EL_NewRelocNode(void) {
+    ELRelocNode *node;
+
+    if (!EL_nodesLeft) {
+        EL_nodes = (ELRelocNode *)galloc(EL_NODE_BLOCK * sizeof(ELRelocNode));
+        EL_nodesLeft = EL_NODE_BLOCK;
+    }
+    EL_nodesLeft--;
+    node = EL_nodes++;
+    node->record = NULL;
+    return node;
+}
+#endif
+
 /* Reads the project's files into data_004a2764 (objects, then archives), and makes the objects' table. */
 /* 0x434510 */
 void ELF_linker_ReadFiles(Boolean library) {
@@ -172,6 +193,9 @@ void ELF_linker_ReadFiles(Boolean library) {
     long i;
 
     count = 0;
+#ifdef NONMATCHING
+    EL_nodesLeft = 0;
+#endif
     files = fn_00420260();
     last = &data_004a2764;
     archives = NULL;
@@ -1441,7 +1465,11 @@ void ELF_linker_SplitSection(ELSection *section, Boolean unused) {
     last = NULL;
     for (i = 0; i < relocations->header->size / 12; i++) {
         rela = (ELRelocation *)(relocations->data + i * 12);
+#ifdef NONMATCHING
+        relocation = EL_NewRelocNode();
+#else
         relocation = (ELRelocNode *)galloc(12);
+#endif
         relocation->rel = rela;
         relocation->next = NULL;
         for (atom = section->chunks; atom; atom = atom->next) {
