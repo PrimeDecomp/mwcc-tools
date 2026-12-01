@@ -1,15 +1,17 @@
 //! Experiments on a unit: a [`plan::Plan`] names a space of candidates, the stages that evaluate each, a strategy
 //! and a budget; [`run::run`] runs it with its controls, writing `results.jsonl` as candidates finish.
+pub mod mutations;
 pub mod plan;
 pub mod run;
 pub mod sweep;
 pub mod variants;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// Where time went, in milliseconds.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, JsonSchema)]
 pub struct Timing {
     pub load: f64,
     pub compile: f64,

@@ -9,7 +9,9 @@ rust-version.workspace = true
 # serde_json at its default features, so that a dependent's own JSON is as it would be without this crate.
 [dependencies]
 anyhow.workspace = true
+mwcc-mutation = { path = "../mwcc-mutation" }
 serde.workspace = true
+schemars = "1.0.4"
 serde_json = "1.0.145"
 sha1.workspace = true
 mwcc-project = { path = "../mwcc-project" }

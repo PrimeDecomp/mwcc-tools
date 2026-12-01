@@ -62,6 +62,13 @@ with Engine(project='/path/to/echoes') as engine:
 - `unit.experiment(output, space, stages=None, strategy=None, budget=None, **plan)`: a plan run in `output`
   (docs/oracle/experiments.md). It yields each finished candidate's row; stopping early cancels the run, and the
   rows written stay. The summary is then `unit.last_summary`.
+- `unit.source_variants(variants=None, mutations=None, **options)`: score given variants and/or a function's
+  standard mutations. The mutation group reports exact matches first, then improvements and a count of the other
+  results. Set `mutation_limit` to bound generated mutations, with a default of 256 at depth 2. Use `apply=name`
+  to write the selected candidate.
+- `unit.mutation_sweep(output, function, families=None, depth=1, **plan)`: generate and run source mutations
+  with the experiment runner. Depth 2 adds non-overlapping pairs. Set `alternate_spellings=True` to try
+  additional receiver spellings. Read counts in `unit.last_summary['mutations']`.
 
 ```python
 variants = '''### const
@@ -74,12 +81,15 @@ for row in unit.experiment('build/experiments/mapper', {'variants': {'text': var
                            budget={'seconds': 600}):
     print(row['name'], row['status'], row['fuzzy'], row['scores'])
 print(unit.last_summary['control']['identical_to_build'])
+
+result = unit.source_variants(mutations={'function': 'UpdateHudDynamicLights', 'families': ['reread']})
+print([row['name'] for row in result['mutations']['exact']])
 ```
 
 The methods without a wrapper take the unit's handle:
 
 ```python
-engine.call_one('source.variants', handle=unit.handle, variants_path='mapper.variants')
+unit.source_variants(variants_path='mapper.variants')
 engine.call_one('unit.inline_sweep', handle=unit.handle, sizes=[16, 32, 64])
 engine.call_one('unit.sinit_profile', handle=unit.handle)
 engine.call_one('oracle.regdiff', handle=unit.handle, function='GetMapping', text=True)['text']
@@ -113,7 +123,8 @@ with Engine(project='/path/to/echoes') as engine:
   replayed on the same graph: one result per list), `search` (`iterations`, `seed`, `restarts`, `top`,
   `fixed`, `nodes`, `kinds`) and `realize(function, edits, limit=None)`: one solution's edits as source variants,
   whose `candidates` are an experiment's space (`unit.experiment(output, {'list': result['candidates']})`), each
-  labelled `suggested` (docs/oracle/colouring.md).
+  labelled `suggested`. For degree increases and added interference, it can also propose rereads of locals
+  belonging to neighboring registers (docs/oracle/colouring.md).
 - Edits are lists: `['degree', 35, 1]`, `['move', 40, 'after', 37]`, `['drop', 35]`, `['link', 35, 40]`,
   `['unlink', 35, 40]`, `['neighbours', 35, 1]` and `['order', [35, 36, 37]]`. They apply in the order given.
 

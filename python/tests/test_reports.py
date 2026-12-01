@@ -8,6 +8,26 @@ from mwcc_tools import reports  # noqa: E402
 
 
 class Reports(unittest.TestCase):
+    def test_try_variants_groups_standard_mutations(self):
+        def row(name, score, risk):
+            return {'name': name, 'percent': score, 'mutation': [{'may_change_meaning': risk}]}
+
+        lines = reports.try_variants({
+            'unit': 'main/A', 'fuzzy': 99, 'variants': [],
+            'mutations': {
+                'exact': [row('reread:5:x:arrow-col1', 100, True)],
+                'improved': [row('reuse:8:x:local-col7', 99.5, False)], 'remaining': 3,
+                'coverage': {'untried': 44},
+            },
+        })
+        self.assertEqual(lines[1:], [
+            '  Standard mutations',
+            '    exact reread:5:x:arrow-col1  100.00% (may change meaning)',
+            '    improved reuse:8:x:local-col7  99.50%',
+            '    3 other results',
+            '    44 mutations untried',
+        ])
+
     def test_try_variants(self):
         result = {
             'unit': 'main/X', 'fuzzy': 99.5, 'identical_to_build': False, 'warnings': ['w'],

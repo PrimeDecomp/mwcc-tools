@@ -10,6 +10,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use mwcc_experiment::{
+    mutations,
     plan::{Candidate, Files, Plan, ScoreStage, Space, Stage},
     run::{Status as RowStatus, find_function},
 };
@@ -17,6 +18,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use std::{collections::BTreeMap, path::PathBuf};
+
+const DEFAULT_DEPTH_TWO_LIMIT: usize = 256;
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +30,11 @@ pub struct VariantsParams {
     /// Variants in the `### name / @@@ old / @@@ new` format, as text or a file; they edit the unit's source.
     pub variants: Option<String>,
     pub variants_path: Option<PathBuf>,
+    /// Generate standard source mutations from the unit's baseline, even without supplied variants.
+    pub mutations: Option<mwcc_mutation::Spec>,
+    /// Maximum generated mutations to try. Defaults to 256 at depth 2 and unlimited at depth 1.
+    /// The limit does not include supplied variants.
+    pub mutation_limit: Option<usize>,
     /// Complete candidates: a source's text or file (`text`, `path`), or files by path (`files`).
     #[serde(default)]
     pub candidates: Vec<SourceCandidate>,
@@ -41,7 +49,7 @@ pub struct VariantsParams {
     pub jobs: Option<usize>,
     /// Keep the run (each candidate's files, object and console) in this new directory.
     pub keep: Option<PathBuf>,
-    /// Write this variant into the working tree after the run.
+    /// Write the variant with this exact name into the working tree after the run.
     pub apply: Option<String>,
 }
 
@@ -84,6 +92,8 @@ pub struct VariantResult {
     /// The chosen function's match, and its change.
     pub percent: Option<f32>,
     pub percent_delta: Option<f32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mutation: Vec<mwcc_mutation::Tag>,
     /// The other functions whose match changed (worst first), by their demangled names.
     pub changed: Vec<Changed>,
     /// The functions paired before that are not now.
@@ -96,6 +106,16 @@ pub struct VariantResult {
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
+pub struct MutationResults {
+    pub function: Chosen,
+    pub exact: Vec<VariantResult>,
+    pub improved: Vec<VariantResult>,
+    pub remaining: usize,
+    pub coverage: mutations::Coverage,
+    pub wall_ms: f64,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct VariantsResult {
     pub unit: String,
     /// The unmodified source's object equals the build's (else: run ninja, or the source has path-dependent code).
@@ -104,6 +124,8 @@ pub struct VariantsResult {
     pub fuzzy: Option<f64>,
     pub function: Option<Chosen>,
     pub variants: Vec<VariantResult>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mutations: Option<MutationResults>,
     /// The variants format's warnings (an edit that replaces text with itself).
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -170,8 +192,8 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
             ..Candidate::default()
         });
     }
-    if candidates.is_empty() {
-        bail!("give `variants`, `variants_path` or `candidates`");
+    if candidates.is_empty() && params.mutations.is_none() {
+        bail!("give variants, variants_path, candidates or mutations");
     }
     // (the files at the start, for `apply`)
     let declared: Vec<String> = if params.files.is_empty() {
@@ -182,11 +204,87 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
     let read = |file: &str| std::fs::read(unit.directory.join(file)).ok();
     let at_start: BTreeMap<String, Option<Vec<u8>>> =
         declared.iter().map(|f| (f.clone(), read(f))).collect();
+    let coverage = params
+        .mutations
+        .as_ref()
+        .map(|spec| -> Result<_> {
+            let baseline = params
+                .baseline
+                .iter()
+                .find(|(path, _)| path.replace('\\', "/") == source);
+            let text = match baseline {
+                Some((_, text)) => text
+                    .as_deref()
+                    .context("the mutation baseline source is absent")?,
+                None => std::str::from_utf8(
+                    at_start
+                        .get(&source)
+                        .and_then(Option::as_deref)
+                        .context("mutations need the unit's source in files")?,
+                )?,
+            };
+            let limit = params
+                .mutation_limit
+                .or((spec.depth == 2).then_some(DEFAULT_DEPTH_TWO_LIMIT));
+            let (generated, coverage) = mutations::candidates(&source, text, spec, limit)?;
+            candidates.extend(generated);
+            Ok(coverage)
+        })
+        .transpose()?;
     let scratch = tempfile::Builder::new().prefix("mwcc-variants").tempdir()?;
     let output = params
         .keep
         .clone()
         .unwrap_or_else(|| scratch.path().join("run"));
+    // The control's score supplies the link name for source queries, whose whitespace may differ
+    // from the demangler's. Keep the legacy report's lookup for an explicitly supplied function.
+    let score_baseline = |call: &mut Call<'_>| -> Result<_> {
+        let (compiled, object) = compile_with(
+            call.session,
+            call.cancel,
+            &mut call.timing,
+            &loaded,
+            &CompileParams {
+                files: params.baseline.clone(),
+                ..CompileParams::default()
+            },
+        )?;
+        let object = object
+            .filter(|_| compiled.status == Status::Ok)
+            .with_context(|| {
+                format!(
+                    "the unmodified source does not compile: {}",
+                    compiled.console
+                )
+            })?;
+        loaded
+            .target(call.session, &mut call.timing)?
+            .score(&object, &score_options(unit))
+    };
+    let mutation_base = params
+        .mutations
+        .as_ref()
+        .map(|spec| -> Result<_> {
+            let base = score_baseline(call)?;
+            let mut matching = base.functions.iter().filter(|f| {
+                mwcc_mutation::matches_function(
+                    f.demangled.as_deref().unwrap_or(&f.name),
+                    &spec.function,
+                )
+            });
+            let function = matching
+                .next()
+                .with_context(|| format!("no comparison function {}", spec.function))?;
+            if matching.next().is_some() {
+                bail!(
+                    "ambiguous comparison function {}; give a qualified signature",
+                    spec.function
+                );
+            }
+            let name = function.name.clone();
+            Ok((base, name))
+        })
+        .transpose()?;
     let plan = Plan {
         output: output.clone(),
         files: params.files.clone(),
@@ -195,6 +293,7 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
         jobs: params.jobs,
         keep_objects: params.keep.is_some(),
         functions: true,
+        symbols: mutation_base.iter().map(|(_, name)| name.clone()).collect(),
         stages: vec![Stage::Compile, Stage::Score(ScoreStage::default())],
         ..Plan::default()
     };
@@ -203,36 +302,35 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
         rows.lock().unwrap().insert(row.name.clone(), row.clone());
     })?;
     let rows = rows.into_inner().unwrap();
-    // (the names and pairing of the control's functions, from its score: the cache has both)
-    let (compiled, object) = compile_with(
-        call.session,
-        call.cancel,
-        &mut call.timing,
-        &loaded,
-        &CompileParams {
-            files: plan
-                .baseline
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
-            ..CompileParams::default()
-        },
-    )?;
-    let base = match object.filter(|_| compiled.status == Status::Ok) {
-        Some(object) => loaded
-            .target(call.session, &mut call.timing)?
-            .score(&object, &score_options(unit))?,
-        None => bail!(
-            "the unmodified source does not compile: {}",
-            compiled.console
-        ),
+    let (base, mutation_symbol) = match mutation_base {
+        Some((base, name)) => (base, Some(name)),
+        None => (score_baseline(call)?, None),
     };
-    let chosen = match &params.function {
-        Some(query) => {
-            Some(find_function(&base, query)?.with_context(|| format!("no function {query}"))?)
-        }
-        None => None,
+    let choose = |query: Option<&str>| -> Result<_> {
+        query
+            .map(|query| {
+                find_function(&base, query)?.with_context(|| format!("no function {query}"))
+            })
+            .transpose()
     };
+    let mutation_symbol = mutation_symbol.as_deref();
+    let mutation_function = choose(mutation_symbol)?;
+    let chosen = choose(params.function.as_deref().or(mutation_symbol))?;
+    let summarize = |f: &mwcc_compare::FunctionScore| Chosen {
+        function: f.name.clone(),
+        demangled: f.demangled.clone(),
+        percent: f.match_percent,
+    };
+    let mut mutations = coverage
+        .zip(mutation_function)
+        .map(|(coverage, f)| MutationResults {
+            function: summarize(f),
+            exact: vec![],
+            improved: vec![],
+            remaining: 0,
+            coverage,
+            wall_ms: summary.wall_ms,
+        });
     let demangled: BTreeMap<&str, String> = base
         .functions
         .iter()
@@ -252,6 +350,11 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
     for candidate in &candidates {
         let Some(row) = rows.get(&candidate.name) else {
             continue;
+        };
+        let chosen = if candidate.mutation.is_empty() {
+            chosen
+        } else {
+            mutation_function
         };
         let percent = chosen.and_then(|c| row.functions.get(&c.name).copied().flatten());
         let mut changed: Vec<Changed> = row
@@ -288,7 +391,7 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
             vec![]
         };
         let status = serde_json::to_value(row.status)?;
-        results.push(VariantResult {
+        let result = VariantResult {
             name: row.name.clone(),
             status: status.as_str().unwrap_or("").into(),
             error: row.error.clone().or_else(|| {
@@ -300,10 +403,36 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
             percent_delta: percent
                 .zip(chosen.and_then(|c| c.match_percent))
                 .map(|(a, b)| a - b),
+            mutation: row.mutation.clone(),
             changed,
             unpaired,
             duplicate_of: row.duplicate_of.clone(),
             directory: params.keep.as_ref().map(|_| row.directory.clone()),
+        };
+        if let Some(group) = &mut mutations
+            && !candidate.mutation.is_empty()
+        {
+            group.coverage.record(row);
+            if mutation_symbol
+                .and_then(|query| row.scores.get(query))
+                .is_some_and(|score| score.exact_instructions)
+            {
+                group.exact.push(result);
+            } else if result.percent_delta.is_some_and(|delta| delta > 0.0) {
+                group.improved.push(result);
+            } else {
+                group.remaining += 1;
+            }
+        } else {
+            results.push(result);
+        }
+    }
+    if let Some(group) = &mut mutations {
+        group.improved.sort_by(|a, b| {
+            b.percent_delta
+                .unwrap_or(0.0)
+                .total_cmp(&a.percent_delta.unwrap_or(0.0))
+                .then_with(|| a.name.cmp(&b.name))
         });
     }
     let mut applied = None;
@@ -365,12 +494,9 @@ fn variants(call: &mut Call<'_>, params: VariantsParams) -> Result<VariantsResul
         identical_to_build: summary.control.identical_to_build,
         deterministic: summary.control.deterministic,
         fuzzy: base.fuzzy,
-        function: chosen.map(|c| Chosen {
-            function: c.name.clone(),
-            demangled: c.demangled.clone(),
-            percent: c.match_percent,
-        }),
+        function: chosen.map(summarize),
         variants: results,
+        mutations,
         warnings,
         applied,
         applied_files,
@@ -401,7 +527,7 @@ fn compile_failure(directory: &std::path::Path) -> String {
 pub(crate) fn methods() -> Vec<Method> {
     vec![crate::method!(
         "source.variants",
-        "try-variants: source variants (the @@@ format, complete files, or a plan's files/baseline/candidates) compiled in memory and scored against the unmodified source, with the chosen function's match and every function that changed; `apply` writes one into the tree",
+        "try-variants: supplied variants and standard function mutations compiled with overlays and compared with the unmodified source. `apply` writes the named candidate into the tree.",
         VariantsParams,
         VariantsResult,
         variants

@@ -47,7 +47,7 @@ impl OneOrMore {
 const DEDICATED: [u32; 3] = [1, 2, 13];
 
 /// The edits a sweep makes of the baseline's instructions.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Sweep {
     /// `copy N rR`: each instruction (not a branch or a call) reads each GPR it does not also write through a copy

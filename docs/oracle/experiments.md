@@ -50,6 +50,8 @@ The spaces:
 - `{"combinations": {"k": K, "up_to": BOOL, "sets": [SET, ...]}}`: every combination of K of the sets (with
   `up_to`, of 1 to K).
 - `{"inline_max_size": [N, ...]}`: the baseline with each `inline_max_size(N)` in place of the flags' last one.
+- `{"mutations": {"function": F, "families": [...], "depth": 1}}`: standard source edits of one function, described
+  below. At depth 2 the singles are followed by non-overlapping pairs.
 - `{"inject": {"function": F, "stage": S, "edits": [EDIT, ...], "sweep": [KIND, ...]}}`: the baseline with each
   what-if PCode edit ([inject](inject.md)) of the function F (a link name) at the stage S (`raw`, `presched` or
   `precolor`): each of `edits`, and each `sweep` makes of the baseline's instructions. One of the two is needed.
@@ -62,6 +64,51 @@ its files, edits and `inline_max_size`.
 Every candidate is rendered into complete files before any is evaluated: an edit whose old text does not occur
 exactly once, or a file outside `files`, makes that candidate a `compile_error` row with its reason, and the
 others run.
+
+## Standard source mutations
+
+The generator takes the baseline C++98 text. Use a short name if unique, a qualified name such as
+`CSamusHud::UpdateHudDynamicLights`, or a C++ signature to select an overload. An ambiguous query fails with
+the possible definitions. For example:
+
+```python
+for row in unit.mutation_sweep('runs/hud', 'CSamusHud::UpdateHudDynamicLights',
+                              depth=2, budget={'candidates': 500, 'compiles': 100}):
+    print(row['name'], row['status'])
+print(unit.last_summary['mutations'])
+```
+
+By default all six families run. Pass `families` to select a subset.
+
+| Family | Source edit |
+|---|---|
+| `reread` | Keep a local and substitute its initializer at one later use. Member, dereference, subscript and no-argument call chains are eligible. Receiver rewrites include `lights.F()` to `mLights->F()` and `use(lights)` to `use(*mLights)` for `lights = *mLights`. Set `alternate_spellings: true` to also try `(*mLights).F()`. |
+| `reuse` | Replace one later occurrence of the initializer's tokens with the local. |
+| `declaration_variants` | Toggle `const` or change the signedness of a recognized type. |
+| `split_initializer` | Separate the declaration and its initialization into a declaration and assignment. |
+| `inline_local` | Substitute a local's sole use in the next statement and remove the declaration. |
+| `declaration_order` | Swap adjacent independent declarations. |
+
+Names encode the family, source line, local and form. Pairs join two names with ` + `, with pairs that contain a
+`reread` first. Every eligible single can participate in a pair, including singles whose object equals the control's
+object. Each row's `mutation` entries describe its edits and flag `may_change_meaning`, for example when a call or
+store comes between a definition and a read. Review the suggested source and its behavior before applying a match.
+
+The generator skips written uses, address-taking uses, recognized macros, detected redeclarations or shadowing, and
+initializers containing an assignment, increment, decrement or `new`. Conditional directives inside a function
+prevent generation for that function. `skips` records the line, local when known, and reason. Source-defined macros
+and uppercase macro-like tokens are recognized. Included macro definitions, typedef resolution, implicit conversions,
+overloaded operators and call effects are outside the text analysis. Complex declarators and function signatures may
+require an explicit supported spelling or be skipped. C++11 lambda syntax is outside the C++98 sweep.
+
+`summary.mutations` and `coverage.json` report `generated`, `skipped`, `tried`, `compiled` and `untried`, with
+counts and elapsed work per family. Pairs have their own bucket. `skipped` is the length of `skips`. A local can
+have several excluded use sites, each with its own entry. `overlapping_pairs` counts rejected pairs separately.
+A cache hit or deduplicated row counts as tried. `compiled` counts candidates that invoked
+the compiler, including compile errors. `work_ms` adds elapsed compile, score and other row work across workers.
+The compile budget selects a deterministic prefix of new, non-duplicate candidates, including cache hits. The
+candidate budget also limits which candidates are materialized. When resuming, coverage includes previously written
+rows, and the mutation baseline must match the run's manifest.
 
 ## PCode edits
 
@@ -104,10 +151,19 @@ per variant:
 The old text must occur exactly once in the file. A block's final newline belongs to the separator, so an old
 block can end mid-line. A replacement of text with itself is a warning (`source.variants` reports it).
 
-`source.variants` runs a variants file, complete candidate files, or a plan's files against a unit, and reports
-every changed function. With `apply`, it writes the best candidate into the working source in the source's newline
-style; it refuses when the file changed since the run started. That is the only write to the tree any method makes,
-and it is followed by a real build.
+`source.variants` runs a variants file, complete candidate files, a plan's files or standard source mutations.
+Set `mutations` to the same specification used in the experiment space. It can be the sole input or accompany
+given variants. The `mutations` result has the selected function, exact matches, improvements ordered by score
+gain, a count of the remaining results, and coverage and wall time. Use `keep` to retain every row and candidate's
+files. Given variants still report every changed function in `variants`.
+
+At depth 2, `source.variants` materializes and tries the first 256 generated mutations by default. Set
+`mutation_limit` to choose another limit at either depth. Depth 1 defaults to all singles. Supplied variants are
+evaluated independently of this limit. Coverage still counts all eligible mutations and reports those outside
+the limit in `untried`.
+
+Pass the exact candidate name as `apply` to write the selected source in its existing newline style.
+The method refuses when the file changed since the run started. Other runs use overlays.
 
 ## Stages
 

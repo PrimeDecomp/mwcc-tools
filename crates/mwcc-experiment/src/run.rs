@@ -3,8 +3,8 @@
 //! finishes, the control repeated at the end, and `coverage.json`. The project's files are never written: every
 //! compile reads its candidate's files through the overlay.
 use crate::{
-    Timing, ms,
-    plan::{Files, Plan, Rendered, ScoreStage, Stage},
+    Timing, ms, mutations,
+    plan::{Files, Plan, Rendered, ScoreStage, Space, Stage},
 };
 use anyhow::{Context as _, Result, bail, ensure};
 use mwcc_compare::{FunctionScore, ScoreOptions, UnitScore, score::Target};
@@ -12,6 +12,7 @@ use mwcc_project::{
     CompileCache, CompileOptions, Compiled, Inject, Overlay, Persist, PersistPool, PoolStats, Unit,
     compile_unit, inject,
 };
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -43,7 +44,9 @@ pub struct Context<'a> {
     pub pool: Option<&'a PersistPool>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Ok,
@@ -62,7 +65,7 @@ impl Status {
 }
 
 /// decomp_experiment's `score_symbols` entry of a function.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, JsonSchema)]
 pub struct SymbolScore {
     pub percent: Option<f32>,
     pub original: usize,
@@ -87,6 +90,10 @@ pub struct Row {
     /// A `trace.realize` variant: the model edit it realizes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggested: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mutation: Vec<mwcc_mutation::Tag>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mutation_compiled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// The candidate whose files and flags it has (it was not evaluated again: its row is that one's).
@@ -118,7 +125,7 @@ pub struct Row {
 }
 
 /// The unmodified control: compiled first and last.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 pub struct Control {
     pub status: Option<Status>,
     /// Its object equals the build's (only meaningful without baseline overrides).
@@ -134,7 +141,7 @@ pub struct Control {
 }
 
 /// The persistent compilers' counters over a run (the pool's, which other runs may share).
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 pub struct Persistent {
     /// Candidates they compiled (failures they reported among them).
     pub fast: u64,
@@ -166,11 +173,14 @@ impl Persistent {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct Summary {
     pub output: PathBuf,
     pub candidates: usize,
     pub evaluated: usize,
+    /// Coverage for an experiment over generated source mutations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mutations: Option<mutations::Coverage>,
     /// Rows a resumed run found already written.
     pub resumed: usize,
     pub statuses: BTreeMap<String, usize>,
@@ -310,6 +320,9 @@ fn candidate_directory(
         .map(|(p, _)| p)
         .collect();
     let mut variant = json!({"name": candidate.name, "absent": absent, "inline_max_size": candidate.inline_max_size});
+    if !candidate.mutation.is_empty() {
+        variant["mutation"] = json!(candidate.mutation);
+    }
     if let Some(inject) = &candidate.inject {
         variant["inject"] = json!(inject);
     }
@@ -518,20 +531,26 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
     for (file, text) in &plan.baseline {
         baseline.insert(file.replace('\\', "/"), text.clone());
     }
-    let candidates: Vec<Rendered> = {
-        let mut list: Vec<Rendered> = plan
-            .space
-            .candidates(&source, &|function, stage| {
-                listing(cx, plan, &baseline, function, stage)
-            })?
-            .iter()
-            .map(|c| c.render(&baseline))
-            .collect();
-        if let Some(limit) = plan.budget.candidates {
-            list.truncate(limit);
-        }
-        list
+    let (list, mut mutation_coverage, mutation_source) = if let Space::Mutations(spec) = &plan.space
+    {
+        let text = baseline
+            .get(&source)
+            .and_then(Option::as_deref)
+            .context("a mutation space needs the unit's source in the baseline")?;
+        let (candidates, coverage) =
+            mutations::candidates(&source, text, spec, plan.budget.candidates)?;
+        (candidates, Some(coverage), Some(sha1(text.as_bytes())))
+    } else {
+        let candidates = plan.space.candidates(&source, &|function, stage| {
+            listing(cx, plan, &baseline, function, stage)
+        })?;
+        (candidates, None, None)
     };
+    let candidates: Vec<Rendered> = list
+        .into_iter()
+        .take(plan.budget.candidates.unwrap_or(usize::MAX))
+        .map(|candidate| candidate.render(&baseline))
+        .collect();
     let mut names = BTreeSet::new();
     if let Some(duplicate) = candidates.iter().find(|c| !names.insert(c.name.as_str())) {
         bail!("two candidates are named {:?}", duplicate.name);
@@ -549,6 +568,12 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
     if resuming {
         let manifest: Value = serde_json::from_str(&fs::read_to_string(out.join("manifest.json"))?)
             .context("the manifest of the run to resume is not JSON")?;
+        if let Some(hash) = &mutation_source {
+            ensure!(
+                manifest["mutation_source_sha1"].as_str() == Some(hash),
+                "the mutation baseline changed since this run started"
+            );
+        }
         if comparable(&manifest["plan"]) != comparable(&serde_json::to_value(plan)?) {
             bail!(
                 "{} is a run of another plan: only its output, budget and jobs may change on a resume",
@@ -558,7 +583,7 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
     } else {
         write_files(&out.join("original"), &original)?;
         write_files(&out.join("baseline"), &baseline)?;
-        let manifest = json!({
+        let mut manifest = json!({
             "files": declared,
             "absent_original": original.iter().filter(|(_, t)| t.is_none()).map(|(p, _)| p).collect::<Vec<_>>(),
             "root": unit.directory,
@@ -569,6 +594,9 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                 .collect::<Vec<_>>(),
             "plan": plan,
         });
+        if let Some(hash) = &mutation_source {
+            manifest["mutation_source_sha1"] = json!(hash);
+        }
         fs::write(
             out.join("manifest.json"),
             serde_json::to_string_pretty(&manifest)? + "\n",
@@ -710,6 +738,8 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                 name: candidate.name.clone(),
                 directory,
                 suggested: candidate.suggested.clone(),
+                mutation: candidate.mutation.clone(),
+                mutation_compiled: (!candidate.mutation.is_empty()).then_some(false),
                 duplicate_of: Some(original.name.clone()),
                 cached: false,
                 timing: Timing::default(),
@@ -718,6 +748,22 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
         }
         Ok(())
     };
+    // Select the compile-budget prefix in candidate order. Worker scheduling can only affect the finish order.
+    let mutation_budget_stop = mutation_coverage
+        .as_ref()
+        .and(plan.budget.compiles)
+        .and_then(|limit| {
+            candidates
+                .iter()
+                .enumerate()
+                .filter(|(index, candidate)| {
+                    candidate.error.is_none()
+                        && !done.contains(&candidate.name)
+                        && duplicate_of[*index].is_none()
+                })
+                .nth(limit)
+                .map(|(index, _)| index)
+        });
     let worker = || -> Result<()> {
         loop {
             if stop.load(Ordering::Relaxed) {
@@ -747,8 +793,13 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
             if done.contains(&candidate.name) || duplicate_of[index].is_some() {
                 continue;
             }
+            if mutation_budget_stop.is_some_and(|limit| index >= limit) {
+                halt("the compiles budget is spent".into());
+                return Ok(());
+            }
             // (a candidate that cannot be rendered is not compiled, and does not count)
-            if candidate.error.is_none()
+            if mutation_coverage.is_none()
+                && candidate.error.is_none()
                 && plan
                     .budget
                     .compiles
@@ -765,6 +816,8 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                 status: Status::Ok,
                 inject: candidate.inject.clone(),
                 suggested: candidate.suggested.clone(),
+                mutation: candidate.mutation.clone(),
+                mutation_compiled: (!candidate.mutation.is_empty()).then_some(false),
                 error: None,
                 duplicate_of: None,
                 scores: BTreeMap::new(),
@@ -810,6 +863,9 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                         row.timing = evaluated.timing;
                         row.fast = evaluated.compiled.fast;
                         row.cached = evaluated.compiled.cached;
+                        if let Some(compiled) = &mut row.mutation_compiled {
+                            *compiled = !row.cached;
+                        }
                         match &evaluated.compiled.object {
                             Some(object) if evaluated.compiled.exit_code == 0 => {
                                 row.object_sha1 = Some(sha1(object));
@@ -825,6 +881,10 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                                         && first.compiled.object.as_deref()
                                             == Some(object.as_slice());
                                 }
+                                if !candidate.mutation.is_empty() {
+                                    row.unchanged =
+                                        first.compiled.object.as_deref() == Some(object);
+                                }
                                 if plan.keep_objects {
                                     fs::write(directory.join("object.o"), object)?;
                                 }
@@ -836,7 +896,14 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
                             .as_ref()
                             .filter(|_| row.status != Status::EvaluationError)
                         {
-                            match symbol_scores(score, &plan.symbols) {
+                            let mut symbols = plan.symbols.clone();
+                            if let Space::Mutations(spec) = &plan.space
+                                && !symbols.contains(&spec.function)
+                                && find_function(score, &spec.function).is_ok_and(|f| f.is_some())
+                            {
+                                symbols.push(spec.function.clone());
+                            }
+                            match symbol_scores(score, &symbols) {
                                 Ok(scores) => {
                                     row.fuzzy = score.fuzzy;
                                     if plan.functions {
@@ -919,10 +986,22 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
     let (row_timing, statuses, evaluated, compile_hits, duplicates) = totals.into_inner().unwrap();
     timing.add(&row_timing);
     let wall = ms(started.elapsed());
+    let mut stopped = stopped.into_inner().unwrap();
+    if let Some(coverage) = &mut mutation_coverage {
+        for line in fs::read_to_string(out.join("results.jsonl"))?.lines() {
+            if let Ok(row) = serde_json::from_str::<Row>(line) {
+                coverage.record(&row);
+            }
+        }
+        if coverage.total.generated > candidates.len() {
+            stopped.get_or_insert_with(|| "the candidates budget is spent".into());
+        }
+    }
     let summary = Summary {
         output: out.clone(),
         candidates: candidates.len(),
         evaluated,
+        mutations: mutation_coverage,
         resumed: candidates.iter().filter(|c| done.contains(&c.name)).count(),
         statuses,
         duplicates,
@@ -933,7 +1012,7 @@ pub fn run(plan: &Plan, cx: &Context<'_>, on_row: &(dyn Fn(&Row) + Sync)) -> Res
             .zip(pool_before)
             .map(|(pool, before)| Persistent::between(&before, &pool.stats())),
         control,
-        stopped: stopped.into_inner().unwrap(),
+        stopped,
         // (the workers' busy share: JOBS of them ran for the wall time)
         productive: if wall > 0.0 {
             (timing.compile + timing.score + timing.model) / (wall * jobs as f64)
