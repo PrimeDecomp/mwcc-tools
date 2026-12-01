@@ -842,7 +842,6 @@ pub fn generate(root: &Path) -> Result<Table> {
     }
     table.inlined = lines.inlined.union(&own.inlined).cloned().collect();
     // (the other writes: in functions no version's probes cover, or in code none compiles)
-    let mut units: BTreeMap<String, Unit> = BTreeMap::new();
     for path in glob(&root.join("gc2/src"))? {
         let name = path
             .strip_prefix(root.join("gc2"))?
@@ -860,9 +859,8 @@ pub fn generate(root: &Path) -> Result<Table> {
                 table.none.insert((name.clone(), line));
             }
         }
-        units.insert(name, unit);
     }
-    check_wrappers(&units, &table)?;
+    check_wrappers(root, &table)?;
     Ok(table)
 }
 
@@ -881,47 +879,67 @@ fn glob(directory: &Path) -> Result<Vec<std::path::PathBuf>> {
 }
 
 /// Each function the original inlines has its wrapper macro (`#define F(...) ORACLE_INLINED(F(__VA_ARGS__))`)
-/// after its definition, and no call before it.
-fn check_wrappers(units: &BTreeMap<String, Unit>, table: &Table) -> Result<()> {
-    let mut problems = vec![];
+/// after its definition, and no call before it, as each aligned version compiles its unit. (With all its branches a
+/// unit's braces need not balance: both sides of an `#if` may open the same block.)
+fn check_wrappers(root: &Path, table: &Table) -> Result<()> {
+    let indices = version_indices(root)?;
+    let mut units: BTreeMap<&str, Vec<Unit>> = BTreeMap::new();
+    let mut problems = BTreeSet::new();
     for (unit_name, function) in &table.inlined {
-        let unit = &units[unit_name];
-        let wrapper = format!("#define {function}(...) ORACLE_INLINED({function}(__VA_ARGS__))");
-        let (_, last) = unit.functions[function];
-        let Some(at) = unit.lines.iter().position(|l| l.trim() == wrapper) else {
-            problems.push(format!(
-                "{unit_name}:{}: `{wrapper}` (the original inlines {function})",
-                last + 1
-            ));
-            continue;
-        };
-        let at = at as u32 + 1;
-        if at <= last {
-            problems.push(format!(
-                "{unit_name}:{at}: {function}'s wrapper precedes its definition"
-            ));
+        if !units.contains_key(unit_name.as_str()) {
+            let views = [LINES, OWN]
+                .iter()
+                .map(|v| Unit::read(root, unit_name, Some(indices[&format!("VERSION_{v}")])))
+                .collect::<Result<_>>()?;
+            units.insert(unit_name, views);
         }
+        let wrapper = format!("#define {function}(...) ORACLE_INLINED({function}(__VA_ARGS__))");
         // (a call is in a function, a declaration is not; a call before the wrapper is made through ORACLE_INLINED)
-        let call = Regex::new(&format!(r"\b{function}\s*\("))?;
-        for (other, &(first, end)) in &unit.functions {
-            for line in first.max(1)..=end.min(at) {
-                let code = &unit.lines[line as usize - 1];
-                if other != function
-                    && call
-                        .find_iter(code)
-                        .any(|m| enclosing_inlined(&unit.lines, line, m.start()).is_none())
-                {
-                    problems.push(format!(
-                        "{unit_name}:{line}: a call of {function} before its wrapper"
-                    ));
+        let call = Regex::new(&format!(r"{function}\s*\("))?;
+        let mut defined = false;
+        for unit in &units[unit_name.as_str()] {
+            let Some(&(_, last)) = unit.functions.get(function) else {
+                continue;
+            };
+            defined = true;
+            let Some(at) = unit.lines.iter().position(|l| l.trim() == wrapper) else {
+                problems.insert(format!(
+                    "{unit_name}:{}: `{wrapper}` (the original inlines {function})",
+                    last + 1
+                ));
+                continue;
+            };
+            let at = at as u32 + 1;
+            if at <= last {
+                problems.insert(format!(
+                    "{unit_name}:{at}: {function}'s wrapper precedes its definition"
+                ));
+            }
+            for (other, &(first, end)) in &unit.functions {
+                for line in first.max(1)..=end.min(at) {
+                    let code = &unit.lines[line as usize - 1];
+                    if other != function
+                        && call
+                            .find_iter(code)
+                            .any(|m| enclosing_inlined(&unit.lines, line, m.start()).is_none())
+                    {
+                        problems.insert(format!(
+                            "{unit_name}:{line}: a call of {function} before its wrapper"
+                        ));
+                    }
                 }
             }
         }
+        ensure!(defined, "{unit_name} defines no {function}");
     }
     ensure!(
         problems.is_empty(),
-        "wrappers missing:\n{}",
-        problems.join("\n")
+        "wrappers missing:
+{}",
+        problems.into_iter().collect::<Vec<_>>().join(
+            "
+"
+        )
     );
     Ok(())
 }

@@ -11,8 +11,33 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[allow(dead_code)]
+#[path = "../../mwcc-oracle-hooks/src/counter_sites.rs"]
+mod counter_sites;
 #[path = "../../mwcc-oracle-hooks/src/wii_rc1_register_sites.rs"]
 mod wii_rc1_register_sites;
+
+#[test]
+fn counter_sites_still_name_source_allocations() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gc2");
+    let sources = counter_sites::UNITS.map(|unit| fs::read(root.join(unit)).unwrap());
+    let sources = sources.map(|text| {
+        let text = String::from_utf8_lossy(&text);
+        text.lines().map(str::to_owned).collect::<Vec<_>>()
+    });
+    let code = |unit: u8, line: u16| sources[usize::from(unit)][usize::from(line) - 1].as_str();
+    for &(unit, line, inlined, ..) in &counter_sites::SITES {
+        let context = (counter_sites::UNITS[usize::from(unit)], line, inlined);
+        assert!(code(unit, line).contains("ALLOC_"), "{context:?}");
+        assert!(
+            inlined == 0 || code(unit, inlined).contains(')'),
+            "{context:?}"
+        );
+    }
+    for &(unit, line) in &counter_sites::NONE {
+        assert!(code(unit, line).contains("ALLOC_"), "{unit} {line}");
+    }
+}
 
 #[test]
 fn rc1_counter_sites_still_name_source_allocations_and_native_writes() {
