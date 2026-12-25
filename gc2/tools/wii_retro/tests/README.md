@@ -78,6 +78,14 @@ alias calls, processor state, and diagnostics.
 uv run --no-sync python -I gc2/tools/wii_retro/tests/pcode_format.py
 ```
 
+## File-scope constants
+
+This compiles named constants with and without file IPA and checks which ones the object keeps.
+
+```sh
+uv run --no-sync python -I gc2/tools/wii_retro/tests/file_constants.py --compiler build/Wii_Retro/mwcceppc.exe
+```
+
 ## Precompiled headers
 
 This builds the guarded template initialization fixture with both PCH producers and both

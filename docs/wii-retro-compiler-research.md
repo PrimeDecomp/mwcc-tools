@@ -3565,6 +3565,34 @@ shipped function saves neither. Across 295 Corruption objects, only the standalo
 US `CRevolutionController` object changes, improving `Update`. No exact functions
 are lost, and the configured links use byte-identical inputs.
 
+### File-scope constants (2026-12-25)
+
+The read-only data of many Trilogy and Corruption modules starts with the unit's scalar constants in
+declaration order, ahead of the literal pool. Code never loads some of them because the compiler
+folded their values. The same sequences appear in all three Echoes Wii builds and in none of the
+GameCube builds. The values include integers and floats.
+
+RC1 folds a file-scope `static const` scalar and drops the object. `CInit_GlobalInitialization` calls
+the constant initializer at `0x549A90`, which records the value and leaves the export to the first
+address reference. `CInit_ExportConst` then asks `CMid_DefineData` for a deferred definition, placing
+the object at the end of the file. RC1 already keeps folded function-local constants this way.
+
+No qualifier reproduces the shipped objects on RC1. `const`, an unnamed namespace, `used`,
+`force_export`, `declspec(export)`, `declspec(weak)` and alignment attributes all drop the constant.
+`extern const` makes it global, and `volatile` stops the folding. Global linkage is also ruled out by
+the DOLs: the linker keeps unreferenced global constants there and drops local ones, and none of the
+558 Echoes Wii DOL units has extra constants.
+
+Wii_Retro exports each such constant at its definition and marks it as a root for file IPA.
+Echoes keeps every exact function and complete unit in all three regions and every link hash. Modules
+that needed an address-taking macro now match with plain constants. Constants in units linked into the
+DOL still disappear, although object comparisons list them as extra data.
+
+The rule also keeps constants declared in headers. The shipped modules contain none of the shared
+RSTL headers' seven scalar constants, so those declarations became enumerators. Their original
+spelling is unknown, which leaves a rule limited to constants declared in the main source file
+as an alternative explanation. Precompiled headers keep RC1's behavior because no unit tests them.
+
 ### File-IPA enum temporaries
 
 The original Wii Dark Samus, boost attack, and Phazon attack objects put the

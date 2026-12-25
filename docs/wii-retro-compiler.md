@@ -37,6 +37,8 @@ behavior for retail Corruption’s Lua code is under investigation.
 - **Deferred function exports.** Orders weak bodies using vtable slots, definition and
   reference order, and constructor cleanup order. Keeps class-instance members together and
   preserves serialized reference order where needed under file IPA.
+- **File-scope constants.** Keeps folded `static const` scalars as local objects in declaration order,
+  including unreferenced ones. Class members, function locals and precompiled headers are unchanged.
 - **File-IPA enum temporaries.** Emits pooled reference temporaries after the ordinary graph
   when their static inline function has no emitted body. Preserves small-data order.
 - **File-IPA register order.** Adjusts virtual register assignment for inlined locals and
