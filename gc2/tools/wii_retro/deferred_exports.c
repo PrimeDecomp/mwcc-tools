@@ -332,6 +332,7 @@ typedef struct InitData {
     const VTableRef* references;
     unsigned size;
     unsigned char is_read_only;
+    unsigned char is_file_constant;  // Unused by RC1.
 } InitData;
 
 typedef struct ThunkData {
@@ -557,6 +558,7 @@ typedef struct OrderRecord {
 extern unsigned char RC1_ipa_kind;
 extern unsigned char cmid_in_ipa_mode;
 extern unsigned char RC1_defer_codegen;
+extern unsigned char RC1_cplusplus;
 extern unsigned char anyerrors;
 extern const CompilerParameters* cparamblkptr;
 extern unsigned char RC1_process_deferred_after_errors;
@@ -644,7 +646,7 @@ extern void CIRStream_Free(const PackedInlineCode* code);
 extern void CIRStream_UnpackCode(const PackedInlineCode* code, FunctionData* data,
                                  unsigned char mode);
 extern const PackedInlineCode* retro_PackCode(const FunctionData* data);
-extern const InitData* CMid_GetInitData(const Object* object);
+extern InitData* CMid_GetInitData(const Object* object);
 extern const ThunkData* CMid_GetThunkData(const Object* object);
 extern void CodeGen_GenVDispatchThunk(Object* object, Object* target, int this_delta,
                                       int return_delta, int constructor_offset);
@@ -657,6 +659,9 @@ void retro_GenerateFunction(FunctionData* data);
 void retro_RecordIRDataReference(Object* object);
 void retro_RecordIPASerializedReference(Object* routine);
 extern void CInit_ExportConst(Object* object);
+extern void CMid_DefineData(Object* object, const void* data, const VTableRef* references,
+                            unsigned size, unsigned char read_only, unsigned char defer);
+extern unsigned char RC1_InitializeConstant(Object* object, ENode* expression);
 extern void CExcept_CheckStackRefs(const ExceptionAction* actions);
 extern void CExcept_CallGraphExceptionOptimizer(void);
 extern unsigned char RC1_IsCopyConstructor(const Object* object);
@@ -919,6 +924,11 @@ void retro_RemoveGraphNode(CallGraphNode* node) {
 static unsigned char graph_object_is_root(Object* object) {
     if (!object || (object->flags & ObjectGraphRoot))
         return 1;
+    if (object->datatype == DataObject && (object->qualifiers & InlineData)) {
+        const InitData* init = CMid_GetInitData(object);
+        if (init && init->is_file_constant)
+            return 1;
+    }
     if (object->qualifiers & ImplicitWeak)
         return RC1_allow_weak_graph_roots && CIMan_NeedsObjectInstance(object);
     if ((object->qualifiers & Inline) || object->storage_class == StaticStorageClass)
@@ -1162,6 +1172,35 @@ static void add_definition_to_call_graph(Object* object, void (*record_reference
         if (reference->kind == PackedObjectReference)
             record_reference(reference->object);
     }
+}
+
+static unsigned char defining_file_constant;
+
+// Folded file-scope C++ constants are emitted where they are defined, even when nothing refers to them.
+unsigned char retro_InitializeFileConstant(Object* object, ENode* expression) {
+    if (!RC1_InitializeConstant(object, expression))
+        return 0;
+    if (!RC1_cplusplus || cscope_currentfunc || cparamblkptr->precompile ||
+        object->storage_class != StaticStorageClass || !(object->qualifiers & InlineData) ||
+        (object->flags & ObjectDefined))
+        return 1;
+
+    defining_file_constant = 1;
+    CInit_ExportConst(object);
+    defining_file_constant = 0;
+    return 1;
+}
+
+// Other static constants wait for a reference and move to the end of the file.
+void retro_DefineConstant(Object* object, const void* data, const VTableRef* references,
+                          unsigned size, unsigned char read_only, unsigned char defer) {
+    if (!defining_file_constant) {
+        CMid_DefineData(object, data, references, size, read_only, defer);
+        return;
+    }
+    CMid_DefineData(object, data, references, size, read_only, 0);
+    if (cmid_in_ipa_mode)
+        CMid_GetInitData(object)->is_file_constant = 1;
 }
 
 void retro_ObjectAddrRef(Object* object) {

@@ -184,6 +184,7 @@ DEFERRED_EXPORT_SYMBOLS = {
     "RC1_small_data_threshold": 0x74F284,
     "RC1_pool_data": 0x74F28C,
     "RC1_IsCopyConstructor": 0x555740,
+    "RC1_InitializeConstant": 0x549A90,
     "RC1_defer_codegen": 0x74F447,
     "RC1_deferred_actions": 0x70FF46,
     "RC1_deferred_exports": 0x70FF42,
@@ -225,6 +226,8 @@ DEFERRED_EXPORT_CALLS = (
     (0x5C1012, "_CTempl_Instantiate", "_CTempl_GenClassInstance", "_retro_GenClassInstance"),
     (0x5C1052, "_CTempl_Instantiate", "_CTempl_GenClassInstance", "_retro_GenClassInstance"),
     (0x552F4C, "fn_00552e50", "_CInit_DeclareData", "_retro_DeclareVTable"),
+    (0x542B6E, "_CInit_GlobalInitialization", "fn_00549a90", "_retro_InitializeFileConstant"),
+    (0x541846, "_CInit_ExportConst", "_CMid_DefineData", "_retro_DefineConstant"),
 )
 IR_STREAM_SYMBOLS = {
     "RC1_ir_local_count": 0x718364,
