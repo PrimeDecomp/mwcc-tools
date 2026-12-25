@@ -39,7 +39,8 @@ behavior for retail Corruption’s Lua code is under investigation.
   preserves serialized reference order where needed under file IPA.
 - **File-scope constants.** Keeps folded C++ `static const` scalars as local objects in declaration
   order, including unreferenced ones. C sources, class members, function locals and precompiled
-  headers are unchanged.
+  headers are unchanged. File IPA also keeps unreferenced constant pointers outside the small
+  data sections.
 - **File-IPA enum temporaries.** Emits pooled reference temporaries after the ordinary graph
   when their static inline function has no emitted body. Preserves small-data order.
 - **File-IPA register order.** Adjusts virtual register assignment for inlined locals and

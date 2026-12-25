@@ -3597,6 +3597,14 @@ C sources keep RC1's behavior too. Lua's `ldblib.c` declares `static const char 
 address, and Corruption Trilogy's DOL places it after the literals as RC1 does. It is the only
 referenced folded scalar found outside the modules, and every constant that shows the new order is C++.
 
+Constant pointers to strings are not folded, but file IPA drops the unreferenced ones. Three Echoes
+Wii modules keep one: `"Head_1"` in Metroid and `"eyes_LCTR"` in Ing and Ing Boost Ball Guardian.
+The Wii DOL has no strings for the unused pointers of `CPauseScreen` and `CAuiEnergyBarT01`,
+although the GameCube DOL does. The modules use `-sdata2 0` and the DOL uses `-sdata2 4`, so
+Wii_Retro keeps these pointers only when they are too large for `.sdata2`. This threshold is inferred
+from those two groups. RC1 still drops unused arrays, structures and header tables such as the
+math header's `_half`, which the modules also lack.
+
 ### File-IPA enum temporaries
 
 The original Wii Dark Samus, boost attack, and Phazon attack objects put the
