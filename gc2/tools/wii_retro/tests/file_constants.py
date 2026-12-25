@@ -20,6 +20,11 @@ float use(float value) {
     return value * kUsed + kLocal + Traits<int>::kMember + Class::kMember;
 }
 """
+C_SOURCE = """\
+static const char kKey = 'h';
+static const float kUnused = 2.5f;
+const void* key(void) { return &kKey; }
+"""
 KEPT = ["kUsed", "kUnused", "kUnusedInt", "kNested"]
 FLAGS = ("-nodefaults", "-proc", "gekko", "-lang=c++", "-Cpp_exceptions", "off", "-RTTI", "off",
          "-fp", "hardware", "-sdata", "0", "-sdata2", "0", "-O4,p", "-inline", "auto")
@@ -53,6 +58,8 @@ def check(args):
     work = Path(tempfile.mkdtemp(prefix="run-", dir=args.out_dir.resolve()))
     source = work / "constants.cpp"
     source.write_text(SOURCE, encoding="ascii")
+    c_source = work / "constants.c"
+    c_source.write_text(C_SOURCE, encoding="ascii")
     for mode in ("off", "file"):
         output = work / f"ipa-{mode}.o"
         ipa = ("-ipa", "file") if mode == "file" else ()
@@ -60,6 +67,13 @@ def check(args):
         found = local_constants(output)
         if found[:len(KEPT)] != KEPT or any("kMember" in label for label in found):
             raise ValueError(f"IPA {mode}: unexpected constants {found}; see {work}")
+        c_output = work / f"c-ipa-{mode}.o"
+        c_flags = ["-lang=c" if flag == "-lang=c++" else flag for flag in FLAGS]
+        subprocess.run([str(compiler), *c_flags, *ipa, "-c", str(c_source), "-o", str(c_output)],
+                       cwd=work, check=True)
+        found = local_constants(c_output)
+        if found != ["kKey"]:
+            raise ValueError(f"IPA {mode}: unexpected C constants {found}; see {work}")
     print(f"Matched file-scope constants with and without file IPA in {work}")
 
 

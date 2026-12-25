@@ -558,6 +558,7 @@ typedef struct OrderRecord {
 extern unsigned char RC1_ipa_kind;
 extern unsigned char cmid_in_ipa_mode;
 extern unsigned char RC1_defer_codegen;
+extern unsigned char RC1_cplusplus;
 extern unsigned char anyerrors;
 extern const CompilerParameters* cparamblkptr;
 extern unsigned char RC1_process_deferred_after_errors;
@@ -1175,11 +1176,11 @@ static void add_definition_to_call_graph(Object* object, void (*record_reference
 
 static unsigned char defining_file_constant;
 
-// Folded file-scope constants are emitted where they are defined, even when nothing refers to them.
+// Folded file-scope C++ constants are emitted where they are defined, even when nothing refers to them.
 unsigned char retro_InitializeFileConstant(Object* object, ENode* expression) {
     if (!RC1_InitializeConstant(object, expression))
         return 0;
-    if (cscope_currentfunc || cparamblkptr->precompile ||
+    if (!RC1_cplusplus || cscope_currentfunc || cparamblkptr->precompile ||
         object->storage_class != StaticStorageClass || !(object->qualifiers & InlineData) ||
         (object->flags & ObjectDefined))
         return 1;

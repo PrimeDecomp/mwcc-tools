@@ -3593,6 +3593,10 @@ RSTL headers' seven scalar constants, so those declarations became enumerators. 
 spelling is unknown, which leaves a rule limited to constants declared in the main source file
 as an alternative explanation. Precompiled headers keep RC1's behavior because no unit tests them.
 
+C sources keep RC1's behavior too. Lua's `ldblib.c` declares `static const char KEY_HOOK` and takes its
+address, and Corruption Trilogy's DOL places it after the literals as RC1 does. It is the only
+referenced folded scalar found outside the modules, and every constant that shows the new order is C++.
+
 ### File-IPA enum temporaries
 
 The original Wii Dark Samus, boost attack, and Phazon attack objects put the
