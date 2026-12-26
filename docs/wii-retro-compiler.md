@@ -33,7 +33,8 @@ behavior for retail Corruption’s Lua code is under investigation.
 - **Destroy-loop pretest.** Folds a duplicate entry guard in fixed-stride loops that call a
   function. The loop still tests for an empty range before entering the body.
 - **Template vtable emission.** Emits referenced virtuals alongside out-of-line template helpers.
-  Direct references can leave the vtable and its virtuals for the end of the file.
+  Direct references can leave the vtable and its virtuals for the end of the file. The data of
+  a table that is needed earlier also waits for the end of the file.
 - **Deferred function exports.** Orders weak bodies using vtable slots, definition and
   reference order, and constructor cleanup order. Keeps class-instance members together and
   preserves serialized reference order where needed under file IPA.

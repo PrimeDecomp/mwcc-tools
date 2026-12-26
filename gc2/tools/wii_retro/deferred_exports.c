@@ -63,13 +63,24 @@ static int highest_vtable_slot(const VTableRef* refs, const Object* object) {
     return offset;
 }
 
+static void reference_vtable_functions(const VTableRef* refs);
+static void delay_template_vtable(const Object* table);
+extern int retro_finalizing_templates;
+
 /* The vtable's relocations are collected in namespace traversal order.
+ * A template instance's table only references its functions after the
+ * declaration that needs it. The data waits for the end of the file.
  * Keep the data emission intact and use descending slot order for the new
  * weak bodies, including when an override appears in multiple slots.
  */
 void retro_DeclareVTable(void* object, const void* data, const VTableRef* refs, unsigned size) {
     DeferredExport* previous = RC1_deferred_exports;
-    CInit_DeclareData(object, data, refs, size);
+    if (retro_finalizing_templates) {
+        reference_vtable_functions(refs);
+        delay_template_vtable(object);
+    } else {
+        CInit_DeclareData(object, data, refs, size);
+    }
     DeferredExport* entry = RC1_deferred_exports;
     if (!entry || entry == previous || entry->next == previous)
         return;
@@ -553,6 +564,7 @@ typedef struct OrderRecord {
     unsigned char ipa_cleanup_kind;
     unsigned char direct_member_cleanup;
     unsigned char delay_vtable;
+    unsigned char pending_vtable;
     unsigned char from_template_action;
 } OrderRecord;
 
@@ -678,6 +690,7 @@ extern void CFunc_GenerateDummyCtorFunc(Object* function, Object* constructor);
 extern void CFunc_GenerateSingleExprFunc(Object* function, ENode* expression);
 extern void CFunc_ParseFriendFunction(void* instance, void* member);
 extern unsigned char CClass_Finalize(void);
+extern int retro_EmitPendingTemplateVTables(void);
 extern unsigned char retro_InstantiateTemplateDefinitions(void);
 extern void CTempl_InstantiateMember(ClassTemplateInstance* instance, const TemplateMember* member,
                                      const Object* template_declaration,
@@ -740,6 +753,7 @@ static OrderRecord* find_order(const void* key, int create) {
     record->ipa_cleanup_kind = OtherCleanup;
     record->direct_member_cleanup = 0;
     record->delay_vtable = 0;
+    record->pending_vtable = 0;
     record->from_template_action = 0;
     record->next = *slot;
     *slot = record;
@@ -1695,6 +1709,22 @@ void retro_RecordIRDataReference(Object* object) {
     retro_ObjectAddrRef(object);
 }
 
+static void reference_vtable_functions(const VTableRef* refs) {
+    for (; refs; refs = refs->next)
+        retro_ObjectAddrRef((Object*)refs->object);
+}
+
+static void delay_template_vtable(const Object* table) {
+    OrderRecord* record = find_order(table, 1);
+    record->delay_vtable = 1;
+    record->pending_vtable = 1;
+}
+
+int retro_PendingTemplateVTable(const Object* table) {
+    const OrderRecord* record = find_order(table, 0);
+    return record && record->pending_vtable;
+}
+
 int retro_DelayTemplateVTable(const Object* table) {
     const OrderRecord* record = find_order(table, 0);
     return record && record->delay_vtable;
@@ -2552,7 +2582,7 @@ void retro_RunEndOfFileActions(void) {
     int progress;
     do {
         progress = retro_RunDeclarationActions();
-        if (!cparamblkptr->precompile && CClass_Finalize()) {
+        if (!cparamblkptr->precompile && (retro_EmitPendingTemplateVTables() | CClass_Finalize())) {
             CMid_FreeLocalHeap();
             progress = 1;
         }

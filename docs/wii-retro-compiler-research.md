@@ -3605,6 +3605,19 @@ Wii_Retro keeps these pointers only when they are too large for `.sdata2`. This 
 from those two groups. RC1 still drops unused arrays, structures and header tables such as the
 math header's `_half`, which the modules also lack.
 
+### Data of early template vtables (2026-12-27)
+
+In R3ME01's `CDarkSamus` the vtable of `TObjOwnerDerivedFromIObj<CSkinnedModel>` is at `.data`
+offset `0x764`, after the data of the declarations that follow its first use. Its virtuals are
+still emitted right after the function that needs them. The relink constructed the whole table
+at that point, which placed the data too early.
+
+`retro_DeclareVTable` now only references the table's functions while the template pass runs.
+`retro_RunEndOfFileActions` constructs the data before RC1's own `CClass_Finalize`. The vtable
+offset is then exact, R3ME01 gains six exact functions (22,262 to 22,268) and loses none, and
+the DOL and RSO hashes still match. Small class-template fixtures give the same data order with
+and without the change, so the evidence is the complete Echoes build.
+
 ### File-IPA enum temporaries
 
 The original Wii Dark Samus, boost attack, and Phazon attack objects put the

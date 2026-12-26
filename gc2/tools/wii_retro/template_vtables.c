@@ -176,7 +176,7 @@ static int finalize_key_function(TypeClass* klass) {
 /* CClass_Finalize at 0x552C20. Visit the original lists in place so skipped
  * classes keep their positions and there is no size limit on the lists.
  */
-static int finalize_templates(void) {
+static int finalize_template_classes(void) {
     if (RC1_frontend_errors)
         return 0;
     int progress = 0;
@@ -213,6 +213,34 @@ static int finalize_templates(void) {
         node->processed = 1;
         progress = 1;
     }
+    return progress;
+}
+
+/* Set while the tables that a declaration needs are built. */
+int retro_finalizing_templates;
+
+extern int retro_PendingTemplateVTable(const void* object);
+
+/* Emit the data of the tables whose functions were referenced earlier. */
+int retro_EmitPendingTemplateVTables(void) {
+    int progress = 0;
+    if (RC1_frontend_errors)
+        return 0;
+    for (FinalizeEntry* node = RC1_classlist; node; node = node->next) {
+        TypeClass* klass = node->klass;
+        if ((klass->flags & ClassTemplateInstance) && needs_weak_vtable(klass) &&
+            retro_PendingTemplateVTable(klass->vtable->object)) {
+            RC1_ConstructVTable(klass, 0, 0, klass->vtable->object, 1);
+            progress = 1;
+        }
+    }
+    return progress;
+}
+
+static int finalize_templates(void) {
+    retro_finalizing_templates = 1;
+    int progress = finalize_template_classes();
+    retro_finalizing_templates = 0;
     return progress;
 }
 
