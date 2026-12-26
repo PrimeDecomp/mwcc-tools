@@ -458,6 +458,7 @@ enum {
     FunctionDefined = 0x2,
     AssemblyFunction = 0x4,
     Inline = 0x10,
+    ConstQualifier = 0x1,
     ReferenceQualifier = 0x20,
     Method = 0x10,
     ObjectDefined = 0x4,
@@ -572,6 +573,7 @@ extern DeferredAction* RC1_deferred_actions;
 extern PendingDummyFunction* RC1_pending_dummy_functions;
 extern const Object* cscope_currentfunc;
 extern int RC1_small_data_threshold;
+extern int RC1_small_const_threshold;
 extern unsigned char RC1_pool_data;
 extern NameSpace* cscope_current;
 extern NameSpace* cscope_root;
@@ -921,6 +923,14 @@ void retro_RemoveGraphNode(CallGraphNode* node) {
     gfree2(node, sizeof(*node));
 }
 
+// Constant pointers to other objects are not folded. File IPA keeps the ones outside the small data sections.
+static unsigned char is_unfolded_constant_pointer(const Object* object) {
+    return RC1_cplusplus && object->datatype == DataObject && object->storage_class == StaticStorageClass &&
+           object->type->kind == PointerTypeKind &&
+           (((const ReferenceType*)object->type)->qualifiers & ConstQualifier) &&
+           object->type->size > RC1_small_const_threshold;
+}
+
 static unsigned char graph_object_is_root(Object* object) {
     if (!object || (object->flags & ObjectGraphRoot))
         return 1;
@@ -929,6 +939,8 @@ static unsigned char graph_object_is_root(Object* object) {
         if (init && init->is_file_constant)
             return 1;
     }
+    if (is_unfolded_constant_pointer(object))
+        return 1;
     if (object->qualifiers & ImplicitWeak)
         return RC1_allow_weak_graph_roots && CIMan_NeedsObjectInstance(object);
     if ((object->qualifiers & Inline) || object->storage_class == StaticStorageClass)

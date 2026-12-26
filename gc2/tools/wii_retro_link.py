@@ -182,6 +182,7 @@ REFERENCE_CALLS = (
 )
 DEFERRED_EXPORT_SYMBOLS = {
     "RC1_small_data_threshold": 0x74F284,
+    "RC1_small_const_threshold": 0x74F288,
     "RC1_pool_data": 0x74F28C,
     "RC1_IsCopyConstructor": 0x555740,
     "RC1_InitializeConstant": 0x549A90,

@@ -25,6 +25,12 @@ static const char kKey = 'h';
 static const float kUnused = 2.5f;
 const void* key(void) { return &kKey; }
 """
+POINTER_SOURCE = """\
+static const char* const kUnusedName = "unused";
+static const char* const kName = "used";
+static const float kUnusedTable[2] = { 1.0f, 2.0f };
+const char* use() { return kName; }
+"""
 KEPT = ["kUsed", "kUnused", "kUnusedInt", "kNested"]
 FLAGS = ("-nodefaults", "-proc", "gekko", "-lang=c++", "-Cpp_exceptions", "off", "-RTTI", "off",
          "-fp", "hardware", "-sdata", "0", "-sdata2", "0", "-O4,p", "-inline", "auto")
@@ -47,7 +53,7 @@ def local_constants(path):
     for position in range(table[4], table[4] + table[5], 16):
         name, value, _, info, _, section = struct.unpack_from(">IIIBBH", data, position)
         label = string(table[6], name)
-        if section < count and names[section] == ".rodata" and info == 1 and not label.startswith("@"):
+        if section < count and names[section] in (".rodata", ".sdata2") and info == 1 and not label.startswith("@"):
             found.append((value, label.partition("__")[0]))
     return [label for _, label in sorted(found)]
 
@@ -74,6 +80,15 @@ def check(args):
         found = local_constants(c_output)
         if found != ["kKey"]:
             raise ValueError(f"IPA {mode}: unexpected C constants {found}; see {work}")
+    pointer_source = work / "pointers.cpp"
+    pointer_source.write_text(POINTER_SOURCE, encoding="ascii")
+    for threshold, expected in (("0", ["kUnusedName", "kName"]), ("4", ["kName"])):
+        output = work / f"pointers-{threshold}.o"
+        subprocess.run([str(compiler), *FLAGS, "-ipa", "file", "-sdata", threshold, "-sdata2", threshold,
+                        "-c", str(pointer_source), "-o", str(output)], cwd=work, check=True)
+        found = local_constants(output)
+        if found != expected:
+            raise ValueError(f"small data {threshold}: unexpected pointers {found}; see {work}")
     print(f"Matched file-scope constants with and without file IPA in {work}")
 
 
