@@ -36,7 +36,8 @@ behavior for retail Corruption’s Lua code is under investigation.
   Direct references can leave the vtable and its virtuals for the end of the file. The data of
   a table that is needed earlier also waits for the end of the file.
 - **Deferred function exports.** Orders weak bodies using vtable slots, definition and
-  reference order, and constructor cleanup order. Keeps class-instance members together and
+  reference order, and constructor cleanup order. A constructor temporary's destructor follows
+  those of the members constructed before it. Keeps class-instance members together and
   preserves serialized reference order where needed under file IPA.
 - **File-scope constants.** Keeps folded C++ `static const` scalars as local objects in declaration
   order, including unreferenced ones. C sources, class members, function locals and precompiled

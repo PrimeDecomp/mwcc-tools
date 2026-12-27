@@ -3618,6 +3618,22 @@ offset is then exact, R3ME01 gains six exact functions (22,262 to 22,268) and lo
 the DOL and RSO hashes still match. Small class-template fixtures give the same data order with
 and without the change, so the evidence is the complete Echoes build.
 
+### Destructors of constructor temporaries (2026-12-27)
+
+The relink emitted the destructor of every temporary in a constructor after the last member
+destructor. R3ME01's `CDarkSamus` constructor shows a finer order: a temporary's destructor
+follows those of the members that were already constructed when the temporary was created, and
+precedes those of the members constructed later.
+
+RC1's exception actions hold this information. When a statement creates a temporary, the older
+`DestroyMember` actions on its stack are the constructed members. `define_ipa_constructor` stores
+the highest of their offsets with the temporary, and `order_ipa_temporary_cleanups` places its
+destructor after the last member at or below that offset. The rule applies to file IPA only. The
+ordinary export order was left as it was because no object was found that needs it.
+
+All 339 functions of `RSO_DarkSamus`'s first object are then in the original order, and the
+object links with the original RSO hash.
+
 ### File-IPA enum temporaries
 
 The original Wii Dark Samus, boost attack, and Phazon attack objects put the
