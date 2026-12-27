@@ -548,8 +548,6 @@ typedef struct OrderRecord {
     const CallGraphNode* ipa_cleanup_node;
     struct OrderRecord* ipa_cleanup_owner;
     const DeferredAction* ipa_pending_member;
-    CallGraphNode* last_ipa_member;
-    CallGraphNode* last_ipa_temporary;
     int member_cleanup_offset;
     int ipa_member_offset;
     CallGraphNode* ipa_copy_source;
@@ -737,8 +735,6 @@ static OrderRecord* find_order(const void* key, int create) {
     record->ipa_cleanup_node = 0;
     record->ipa_cleanup_owner = 0;
     record->ipa_pending_member = 0;
-    record->last_ipa_member = 0;
-    record->last_ipa_temporary = 0;
     record->member_cleanup_offset = 0;
     record->ipa_member_offset = 0;
     record->ipa_copy_source = 0;
@@ -1989,6 +1985,17 @@ static CleanupOrder ipa_cleanup_order(const ExceptionAction* action) {
     return OtherCleanup;
 }
 
+/* Older actions on a statement's stack belong to the members that were
+ * already constructed when it created the temporary.
+ */
+static int last_constructed_member(const ExceptionAction* action) {
+    int offset = -1;
+    while ((action = action->previous) != 0)
+        if (ipa_cleanup_order(action) == DirectMemberCleanup && action->operand.member_offset > offset)
+            offset = action->operand.member_offset;
+    return offset;
+}
+
 static const IPACleanup* direct_ipa_member(const Object* routine) {
     if (ipa_constructor) {
         for (const IPACleanup* cleanup = ipa_constructor->cleanups; cleanup; cleanup = cleanup->next)
@@ -2183,7 +2190,8 @@ static void define_ipa_constructor(FunctionData* data) {
                 IPACleanup* cleanup = galloc(sizeof(*cleanup));
                 cleanup->routine = action->routine;
                 cleanup->kind = kind;
-                cleanup->offset = kind == DirectMemberCleanup ? action->operand.member_offset : 0;
+                cleanup->offset = kind == DirectMemberCleanup ? action->operand.member_offset
+                                                              : last_constructed_member(action);
                 cleanup->next = cleanups;
                 cleanups = cleanup;
             }
@@ -2216,6 +2224,7 @@ static void define_ipa_constructor(FunctionData* data) {
             record->ipa_cleanup_node = node;
             record->ipa_cleanup_owner = owner;
             record->ipa_cleanup_kind = cleanup->kind;
+            record->ipa_member_offset = cleanup->offset;
         }
     }
 }
@@ -2370,6 +2379,30 @@ static void order_ipa_reference_temporaries(void) {
         retro_RenumberGraph();
 }
 
+/* Emit a temporary's destructor after those of the members that were already
+ * constructed when the temporary was. Keep the order of the temporaries that
+ * move to the same position.
+ */
+static void order_ipa_temporary_cleanups(void) {
+    for (CallGraphNode* node = RC1_call_graph_tail; node;) {
+        CallGraphNode* previous = node->previous;
+        const OrderRecord* temporary = ipa_cleanup(node);
+        if (temporary && temporary->ipa_cleanup_kind == TemporaryCleanup) {
+            CallGraphNode* after = 0;
+            for (CallGraphNode* next = node->next; next; next = next->next) {
+                const OrderRecord* member = ipa_cleanup(next);
+                if (member && member->ipa_cleanup_kind == DirectMemberCleanup &&
+                    member->ipa_cleanup_owner == temporary->ipa_cleanup_owner &&
+                    member->ipa_member_offset <= temporary->ipa_member_offset)
+                    after = next;
+            }
+            if (after)
+                move_graph_node_after(node, after);
+        }
+        node = previous;
+    }
+}
+
 /* Preserve the native graph order during optimization. */
 void retro_OrderIPAFunctions(void) {
     CExcept_CallGraphExceptionOptimizer();
@@ -2379,28 +2412,7 @@ void retro_OrderIPAFunctions(void) {
     order_indirect_ipa_members();
     order_ipa_copy_constructors();
     order_ipa_reference_copies();
-    for (CallGraphNode* node = ccallgraph; node; node = node->next) {
-        const OrderRecord* record = ipa_cleanup(node);
-        if (record && record->ipa_cleanup_kind == DirectMemberCleanup) {
-            record->ipa_cleanup_owner->last_ipa_member = node;
-            record->ipa_cleanup_owner->last_ipa_temporary = 0;
-        }
-    }
-    for (CallGraphNode* node = ccallgraph; node;) {
-        CallGraphNode* next = node->next;
-        const OrderRecord* record = ipa_cleanup(node);
-        if (record) {
-            OrderRecord* owner = record->ipa_cleanup_owner;
-            if (node == owner->last_ipa_member)
-                owner->last_ipa_member = 0;
-            else if (record->ipa_cleanup_kind == TemporaryCleanup && owner->last_ipa_member) {
-                CallGraphNode* after = owner->last_ipa_temporary;
-                move_graph_node_after(node, after ? after : owner->last_ipa_member);
-                owner->last_ipa_temporary = node;
-            }
-        }
-        node = next;
-    }
+    order_ipa_temporary_cleanups();
     order_serialized_ipa_functions();
     order_ipa_reference_temporaries();
 }
