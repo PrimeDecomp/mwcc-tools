@@ -86,6 +86,15 @@ This compiles named constants with and without file IPA and checks which ones th
 uv run --no-sync python -I gc2/tools/wii_retro/tests/file_constants.py --compiler build/Wii_Retro/mwcceppc.exe
 ```
 
+## Copy constructor order
+
+This compiles a class with an implicit copy constructor under file IPA and checks that the copy
+is emitted at its first reference, as in stock RC1.
+
+```sh
+uv run --no-sync python -I gc2/tools/wii_retro/tests/copy_constructor_order.py --compiler build/Wii_Retro/mwcceppc.exe
+```
+
 ## Precompiled headers
 
 This builds the guarded template initialization fixture with both PCH producers and both
