@@ -1946,22 +1946,44 @@ constructors are still waiting for definition. Those constructors join
 through `0x47E606` when the following declaration work runs. File IPA then
 emits the copy ahead of the earlier member constructors.
 
-The relink records the first serialized constructor references and the
-declaration work that defines them. It moves a synthesized copy node
-past earlier constructor references from the same parent when the last
-of those deferred definitions is a non-copy constructor of a class
-template instance. It uses RC1's `CClass_IsCopyConstructor` at `0x555740`
-to identify both cases. The broader rule also treated `CAABox`'s copy as
-an endpoint and added two inversions in `CAnimData`. It moved a `CScriptDoor`
-copy past another copy as well. Neither case has the `CPortalTransition`
-constructor sequence.
+An earlier relink moved such a copy past earlier constructor references
+from the same parent when the last of those deferred definitions was a
+non-copy constructor of a class template instance. That rule came from
+this one unit and was removed on 2026-12-29. In `CGrenchler`, whose
+constructor has the same sequence, the shipped RSO has the copy of
+`CDamageVulnerability` at its first reference, where stock RC1 puts it.
+The rule moved it past 48 functions.
 
-The resulting order matches all 40 common `CPortalTransition` functions
-in each region and preserves their bodies. The shipped DOLs confirm the
-three call targets and the copy's position after the vector constructor.
-Stock RC1, GC 3.0a5.2, and Wii 1.0a, 1.3, and 1.5 reproduce the early
-copy and its exact body in the R3ME01 probe. Three split functions remain
-outside the compiled-name comparison.
+Without the rule 14 of 985 Echoes R3ME01 objects change, and only in
+function order. The inversions against the shipped order are:
+
+| Unit | With the rule | Without |
+| --- | --- | --- |
+| `CGrenchler` | 48 | 0 |
+| `CMinorIng` | 61 | 0 |
+| `CSandBoss` | 201 | 121 |
+| `CIng` | 189 | 151 |
+| `CElitePirate` | 704 | 671 |
+| `CIngBoostBallGuardian` | 154 | 125 |
+| `CAnimData` | 292 | 265 |
+| `CDigitalGuardian` | 489 | 462 |
+| `CCommandoPirate` | 71 | 50 |
+| `CSwampBossStage2` | 46 | 28 |
+| `CBlogg` | 72 | 72 |
+| `CDigitalGuardianHead` | 6 | 6 |
+| `CRezbit` | 50 | 52 |
+| `CPortalTransition` | 43 | 56 |
+
+None of the 324 Corruption R3ME01 objects changes. Two of the 542 Prime
+R3ME01 objects change, `CMetroidPrime` and `CThardus`, and neither has an
+inversion before or after.
+
+`CPortalTransition` is therefore likely to be a source difference. The
+template copy of `optional_object<CToken>` and that class's accessors are
+also too early there, with or without the rule. Some inline body in the
+shared headers probably makes all of them available before the parent.
+`tests/copy_constructor_order.py` reproduces the stock order without game
+headers.
 
 A shared scratch source recovers those three entries. Ordinary inline
 helpers return the `CMDL` and `CSKR` tags. The particle constructor calls
@@ -1970,17 +1992,11 @@ in sequence, using the reference-return form of `GetType` also present
 in the shared headers for Corruption. `GetType` emits a single `blr`
 because the type is the first member of the tag. The DOLs confirm all six
 calls to the three local helpers and the preceding calls to the two
-accessors outside this unit. With Wii_Retro, the probe reproduces the
+accessors outside this unit. With the rule in place, the probe reproduced the
 relative order of all 43 shipped functions and 42 masked bodies in each
 region. The camera spline optional assignment still differs. Stock RC1
 retains 19 inversions with the same source probe, all involving the
 sound-handle copy.
-
-The regression sweep compiles 898 R3ME01 objects and 319 in each other
-region, once with configured flags and once with file IPA forced. The
-configured builds reproduce the previous object bytes. Each file-IPA sweep
-changes only `CPortalTransition` and removes its 16 inversions. Function
-scores and the other tested orders are preserved.
 
 ##### Copy definition availability in `CAnimData`
 
@@ -2069,15 +2085,9 @@ with those inputs. In the previous relink, making the earlier
 synthesized-copy rule saw last. It moved the quaternion copy away from
 `NoRotation`, introducing 23 inversions per region.
 
-The relink now keeps an early synthesized copy in place when its
-serialized reference appends it directly before a member accessor that
-returns its class by reference. This also preserves adjacent static
-accessors. The rule removes the 23 inversions in each regional probe.
-All mapped instruction bodies and relocation records are preserved.
-The combined probe leaves 11 inversions among 131 identified functions
-in R3ME01 and R3MP01 and among 134 in R32J01. The original source sweeps
-reproduce all 3,072 object files byte for byte with configured and
-forced file-IPA flags.
+Stock RC1 keeps the quaternion copy there without a rule. The relink once
+needed an exception for it, because the synthesized-copy rule moved it.
+Both were removed on 2026-12-29.
 
 ##### Template registration and end-of-file passes
 
