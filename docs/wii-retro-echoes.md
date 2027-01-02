@@ -1,6 +1,6 @@
-# Using Wii_Retro in Echoes
+# Using Wii_Dev_2008 in Echoes
 
-Wii_Retro is the native relink for R32J01, R3ME01, and R3MP01. It uses stock Wii 1.0RC1 and its
+Wii_Dev_2008 is the native relink for R32J01, R3ME01, and R3MP01. It uses stock Wii 1.0RC1 and its
 runtime DLL as inputs. [Build requirements and patch list](wii-retro-compiler.md)
 
 ## Install the compiler
@@ -10,11 +10,11 @@ checkout, point the relink at its stock RC1 executable and at the separate Wii c
 directory selected by Echoes' `retro_mw_version`.
 
 ```sh
-uv run --no-sync python -I gc2/tools/wii_retro_link.py --stock COMPILERS/Wii/1.0RC1/mwcceppc.exe --out-dir COMPILERS/Wii/1.0RC1_retro
+uv run --no-sync python -I gc2/tools/wii_retro_link.py --version Wii_Dev_2008 --stock COMPILERS/Wii/1.0RC1/mwcceppc.exe --out-dir COMPILERS/Wii/1.0RC1_retro
 COMPILERS/Wii/1.0RC1_retro/mwcceppc.exe -version
 ```
 
-Replace `COMPILERS` with the actual directory. The banner should say `Wii_Retro`. Keep
+Replace `COMPILERS` with the actual directory. The banner should say `Wii_Dev_2008`. Keep
 `lmgr8c.dll` beside `mwcceppc.exe`. The relink produces that pair. If your Echoes configuration
 uses an assembler or linker from the same directory, keep its stock copy there.
 

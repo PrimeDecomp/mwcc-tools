@@ -1,0 +1,12 @@
+{
+  "derived_from": "Wii_1_0RC1",
+  "description": "Reconstructed Wii compiler for standalone Corruption.",
+  "banner": "Freescale C/C++ Compiler for Embedded PowerPC (Wii_Dev_2007)",
+  "executable": "build/Wii_Dev_2007/mwcceppc.exe",
+  "patches": {
+    "struct_copy_alignment": true,
+    "destroy_loop_pretest": true,
+    "aggregate_copy_scheduling": true,
+    "keep_gqr0_side_effects": true
+  }
+}

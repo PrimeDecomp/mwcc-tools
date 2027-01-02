@@ -247,5 +247,7 @@ static void fold_destroy_pretests(void) {
 
 void retro_expand_pseudo_ops(uint8_t late) {
     pcode_expand_pseudo_ops(late);
+#ifndef WII_DEV_DISABLE_DESTROY_PRETEST
     fold_destroy_pretests();
+#endif
 }

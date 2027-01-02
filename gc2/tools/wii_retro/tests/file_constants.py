@@ -94,7 +94,7 @@ def check(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compiler", type=Path, default=ROOT / "build/Wii_Retro/mwcceppc.exe")
+    parser.add_argument("--compiler", type=Path, default=ROOT / "build/Wii_Dev_2008/mwcceppc.exe")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "build/wii-retro-tests/file-constants")
     args = parser.parse_args()
     try:

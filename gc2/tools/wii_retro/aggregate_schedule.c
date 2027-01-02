@@ -666,7 +666,9 @@ void retro_scheduleinstructions(unsigned char include_prolog_epilog) {
     if (!include_prolog_epilog || scheduled_function != cscope_currentfunc)
         tag_count = 0;
     scheduled_function = cscope_currentfunc;
+#ifndef WII_DEV_DISABLE_AGGREGATE_COPY
     collect_groups = !include_prolog_epilog;
+#endif
     scheduleinstructions(include_prolog_epilog);
     collect_groups = 0;
     if (include_prolog_epilog) {

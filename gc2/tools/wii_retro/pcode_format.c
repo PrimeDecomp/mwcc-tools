@@ -3,6 +3,10 @@
 
 #include <stdarg.h>
 
+#ifndef WII_DEV_KEEP_GQR0_SIDE_EFFECTS
+#define WII_DEV_KEEP_GQR0_SIDE_EFFECTS 0
+#endif
+
 enum {
     SystemRegister = 1,
     LabelOperand = 6,
@@ -118,7 +122,8 @@ static void system_register(PCode* instruction, PCodeArg* arg, int spr, int effe
             return;
         }
     }
-    if (from_format || RC1_processor != GekkoProcessor ||
+    /* The 2007 profile keeps the ordinary system-register dependency for implicit GQR0. */
+    if (from_format || WII_DEV_KEEP_GQR0_SIDE_EFFECTS || RC1_processor != GekkoProcessor ||
         instruction->opcode < FirstPairedSingleMemoryOpcode || instruction->opcode > LastPairedSingleMemoryOpcode ||
         spr != GQR0)
         pcsetsideeffects(instruction);

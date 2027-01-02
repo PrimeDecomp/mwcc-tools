@@ -42,13 +42,13 @@ def fixture_directory(directory):
     return Path(tempfile.mkdtemp(prefix="run-", dir=directory.resolve()))
 
 
-def run_fixture(args, work, name, *sources):
+def run_fixture(args, work, name, *sources, defines=()):
     objects = []
     for source in sources:
         obj = work / (source.stem + ".obj")
         subprocess.run(
             [args.clang, "--target=i686-pc-windows-msvc", "-O2", "-ffreestanding", "-fno-builtin",
-             "-fno-stack-protector", "-Wall", "-Wextra", "-I", str(HERE.parent), "-I", str(work),
+             "-fno-stack-protector", "-Wall", "-Wextra", *defines, "-I", str(HERE.parent), "-I", str(work),
              "-c", str(source), "-o", str(obj)],
             check=True,
         )

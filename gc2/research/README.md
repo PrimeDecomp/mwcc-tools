@@ -1,7 +1,7 @@
 # Wii 1.0RC1 and GC 3.0a5.2 compiler layouts
 
 These layouts guide the [Wii 1.0RC1 source port](../README.md#wii-10rc1-source-port)
-and the Wii_Retro native relink. GC 3.0a5.2 provides the comparison reference for the
+and the Wii development profiles. GC 3.0a5.2 provides the comparison reference for the
 compiler of the Prime games' Wii builds, which sits between GC 3.0a5.2 and Wii 1.0RC1. The plan is in
 [../../docs/wii-retro-compiler.md](../../docs/wii-retro-compiler.md).
 

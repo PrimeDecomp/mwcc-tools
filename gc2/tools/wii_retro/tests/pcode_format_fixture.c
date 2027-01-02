@@ -186,6 +186,9 @@ static void setup_object(unsigned variant) {
 
 void start(void) {
     install();
+#ifdef WII_DEV_KEEP_GQR0_SIDE_EFFECTS
+    unsigned changed = 0;
+#endif
     PCode* (*native)(short, va_list) = (void*)0x5A8680;
     const short processors[] = {0x16, 4, 0x18};
     for (unsigned i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
@@ -201,6 +204,17 @@ void start(void) {
                     ExitProcess(17);
                 unsigned char expected[ArenaSize];
                 copy(expected, arena, sizeof(expected));
+#ifdef WII_DEV_KEEP_GQR0_SIDE_EFFECTS
+                /* Only the eight Gekko PSQ forms with an implicit GQR0 differ from RC1. */
+                if (processors[cpu] == 0x16 && opcode >= 0x192 && opcode <= 0x199 &&
+                    cases[i].args[((opcode - 0x192) & 2) ? 4 : 5] == 0x390) {
+                    PCode* instruction = (PCode*)expected;
+                    if (instruction->flags & 0x100)
+                        ExitProcess(18);
+                    instruction->flags = (instruction->flags & ~0x6010u) | 0x100;
+                    ++changed;
+                }
+#endif
                 unsigned size = allocated, clear = cleared, issues = diagnostics, aliases = alias_calls;
                 int offset = alias_offset, width = alias_width;
                 unsigned char vector = NATIVE_VECTOR, single = NATIVE_SINGLE;
@@ -221,5 +235,9 @@ void start(void) {
             }
         }
     }
+#ifdef WII_DEV_KEEP_GQR0_SIDE_EFFECTS
+    if (changed != 8 * 6)
+        ExitProcess(19);
+#endif
     ExitProcess(0);
 }

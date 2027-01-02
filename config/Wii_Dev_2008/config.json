@@ -1,0 +1,12 @@
+{
+  "derived_from": "Wii_1_0RC1",
+  "description": "Reconstructed Wii compiler for Echoes Wii and Corruption Trilogy.",
+  "banner": "Freescale C/C++ Compiler for Embedded PowerPC (Wii_Dev_2008)",
+  "executable": "build/Wii_Dev_2008/mwcceppc.exe",
+  "patches": {
+    "struct_copy_alignment": true,
+    "destroy_loop_pretest": true,
+    "aggregate_copy_scheduling": true,
+    "keep_gqr0_side_effects": false
+  }
+}

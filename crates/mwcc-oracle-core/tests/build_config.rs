@@ -52,52 +52,58 @@ fn project() -> tempfile::TempDir {
     directory
 }
 #[test]
-fn wii_retro_builds_a_native_executable_and_runtime() {
+fn wii_dev_builds_a_native_executable_and_runtime() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let request = Request {
-        version: "Wii_Retro".into(),
-        mode: None,
-        split_only: false,
-        oracle: false,
-        rust_hooks: false,
-        tools: "C:/Program Files/mwcc-tools.exe".into(),
-        platform: Platform::Windows,
-    };
-    let generated = build_config::generate(&root, &request).unwrap();
-    assert!(generated.objdiff.is_none());
-    assert!(generated.ninja.contains(
-        "build build/Wii_Retro/mwcceppc.exe | build/Wii_Retro/lmgr8c.dll: wii_retro \
-         build/compilers/Wii/1.0RC1/mwcceppc.exe build/compilers/Wii/1.0RC1/lmgr8c.dll"
-    ));
-    assert!(
-        generated
-            .ninja
-            .contains("--tools \"C:/Program Files/mwcc-tools.exe\"")
-    );
-    assert!(generated.ninja.contains("default Wii_Retro"));
-    let manifest: Value =
-        serde_json::from_slice(&fs::read(root.join("config/Wii_Retro/config.json")).unwrap())
-            .unwrap();
-    let sources = manifest["sources"].as_array().unwrap();
-    let headers = manifest["headers"].as_array().unwrap();
-    assert!(!sources.is_empty() && !headers.is_empty());
-    for dependency in sources.iter().chain(headers) {
-        let dependency = dependency.as_str().unwrap();
-        assert!(root.join(dependency).is_file(), "missing file {dependency}");
+    for version in ["Wii_Dev_2007", "Wii_Dev_2008"] {
+        let request = Request {
+            version: version.into(),
+            mode: None,
+            split_only: false,
+            oracle: false,
+            rust_hooks: false,
+            tools: "C:/Program Files/mwcc-tools.exe".into(),
+            platform: Platform::Windows,
+        };
+        let generated = build_config::generate(&root, &request).unwrap();
+        assert!(generated.objdiff.is_none());
+        for required in [
+            format!(
+                "build build/{version}/mwcceppc.exe | build/{version}/lmgr8c.dll: wii_dev build/compilers/Wii/1.0RC1/mwcceppc.exe build/compilers/Wii/1.0RC1/lmgr8c.dll"
+            ),
+            format!("configure --version {version}"),
+            format!(
+                "wii_retro_link.py --version {version} --tools \"C:/Program Files/mwcc-tools.exe\""
+            ),
+            format!("config/{version}/config.json"),
+            "config/Wii_Dev/patches.json".into(),
+            format!("default {version}"),
+        ] {
+            assert!(generated.ninja.contains(&required), "missing {required}");
+        }
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(root.join("config/Wii_Dev/patches.json")).unwrap())
+                .unwrap();
+        let sources = manifest["sources"].as_array().unwrap();
+        let headers = manifest["headers"].as_array().unwrap();
+        assert!(!sources.is_empty() && !headers.is_empty());
+        for dependency in sources.iter().chain(headers) {
+            let dependency = dependency.as_str().unwrap();
+            assert!(root.join(dependency).is_file(), "missing file {dependency}");
+            assert!(
+                generated
+                    .ninja
+                    .split_whitespace()
+                    .any(|input| input == dependency),
+                "missing {version} dependency {dependency}"
+            );
+        }
+        assert!(generated.ninja.contains("gc2/tools/wii_retro_abi.py"));
         assert!(
-            generated
+            !generated
                 .ninja
-                .split_whitespace()
-                .any(|input| input == dependency),
-            "missing Wii_Retro dependency {dependency}"
+                .contains("gc2/tools/wii_patch_template_vtables.py")
         );
     }
-    assert!(generated.ninja.contains("gc2/tools/wii_retro_abi.py"));
-    assert!(
-        !generated
-            .ninja
-            .contains("gc2/tools/wii_patch_template_vtables.py")
-    );
 }
 
 #[test]

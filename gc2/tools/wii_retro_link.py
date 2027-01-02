@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the native Wii_Retro compiler by splitting and relinking Wii 1.0RC1."""
+"""Build a native Wii development profile by splitting and relinking Wii 1.0RC1."""
 
 import argparse
 import hashlib
@@ -17,7 +17,17 @@ from mw.pe import PEFile
 from wii_retro_abi import CLANG_FLAGS, VTABLE_CALL, VTABLE_SYMBOLS
 
 ROOT = project.ROOT.parent
-VERSION = "Wii_Retro"
+VERSIONS = ("Wii_Dev_2007", "Wii_Dev_2008")
+
+# Each entry gives the switch value that needs a define and its compiler flag.
+# Keep the source defaults used by the independent RC1 fixtures.
+PATCH_FLAGS = {
+    "struct_copy_alignment": (False, "-DWII_RETRO_STOCK_ALIGNMENT"),
+    "destroy_loop_pretest": (False, "-DWII_DEV_DISABLE_DESTROY_PRETEST"),
+    "aggregate_copy_scheduling": (False, "-DWII_DEV_DISABLE_AGGREGATE_COPY"),
+    "keep_gqr0_side_effects": (True, "-DWII_DEV_KEEP_GQR0_SIDE_EFFECTS"),
+}
+
 ALIGNMENT_FUNCTION = "_CMach_GetObjectAlignment"
 REPLACEMENT_NAMES = {
     "fn_0057f9d0": "_retro_ClearIntrinsic",
@@ -114,6 +124,7 @@ ASSIGNMENT_SYMBOLS = {
     "RC1_CanMoveAssignmentBeforePostincrement": 0x525E70,
 }
 ALIGNMENT_OPTIONS = {
+    "RC1_legacy_struct_alignment": 0x74F2F9,
     "RC1_structalignment": 0x74F4C0,
     "RC1_oldalignment": 0x74F444,
     "RC1_GetQUALalign": 0x4F4DC0,
@@ -288,6 +299,22 @@ BANNER_SYMBOL = "_WiiRetroCompilerName"
 
 def read_config(version):
     return json.loads((ROOT / "config" / version / "config.json").read_text(encoding="utf-8"))
+
+
+def patch_flags(patches):
+    if not isinstance(patches, dict):
+        raise ValueError("expected a patches object")
+    if patches.keys() != PATCH_FLAGS.keys():
+        missing = sorted(PATCH_FLAGS.keys() - patches.keys())
+        unknown = sorted(patches.keys() - PATCH_FLAGS.keys())
+        raise ValueError(f"invalid patches: missing {missing}, unknown {unknown}")
+    flags = []
+    for name, (enabled, flag) in PATCH_FLAGS.items():
+        if not isinstance(patches[name], bool):
+            raise ValueError(f"patch {name} must be a boolean")
+        if patches[name] == enabled:
+            flags.append(flag)
+    return flags
 
 
 def split_layout(pe, layout, symbols):
@@ -501,15 +528,19 @@ def identity_object(objects, splits, symbols, banner, work):
     return path
 
 
-def build(stock, output, tools, clang, linker):
-    settings = read_config(VERSION)
-    base = read_config(settings["derived_from"])
+def build(version, stock, output, tools, clang, linker):
+    profile = read_config(version)
+    flags = patch_flags(profile.get("patches"))
+    settings = json.loads((ROOT / "config/Wii_Dev/patches.json").read_text(encoding="utf-8"))
+    base = read_config(profile["derived_from"])
+    stock = stock or ROOT / base["original"]
+    output = output or (ROOT / profile["executable"]).parent
     raw = stock.read_bytes()
     if hashlib.sha1(raw).hexdigest() != base["sha1"]:
         raise ValueError(f"{stock}: expected the Wii 1.0RC1 compiler with SHA-1 {base['sha1']}")
     runtime = stock.with_name("lmgr8c.dll").read_bytes()
     if output.resolve() == stock.resolve().parent:
-        raise ValueError("Wii_Retro needs an output directory separate from Wii 1.0RC1")
+        raise ValueError(f"{version} needs an output directory separate from Wii 1.0RC1")
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".wii-retro-", dir=output) as directory:
         work = Path(directory).resolve()
@@ -519,7 +550,7 @@ def build(stock, output, tools, clang, linker):
         layout = ROOT / base["codeview_layout"]
         symbols = link_symbols(pe, layout)
         splits = split_layout(pe, layout, symbols)
-        config = work / "config" / VERSION
+        config = work / "config" / version
         config.mkdir(parents=True)
         (config / "config.json").write_text(
             json.dumps({"original": source_image.name, "sha1": base["sha1"]}), encoding="utf-8"
@@ -528,7 +559,7 @@ def build(stock, output, tools, clang, linker):
         (config / "splits.txt").write_text(formats.format_splits(splits), encoding="utf-8")
 
         objects = work / "obj"
-        subprocess.run([tools, "split", VERSION, "--root", str(work), "--output", str(objects)], check=True)
+        subprocess.run([tools, "split", version, "--root", str(work), "--output", str(objects)], check=True)
         redirect_call(
             objects,
             splits,
@@ -578,14 +609,14 @@ def build(stock, output, tools, clang, linker):
         redirect_direct_calls(objects, splits, "_CTempl_Instantiate", "_retro_InstantiateTemplateDefinitions")
         redirect_direct_calls(objects, splits, "_CTempl_GenFuncInstance", "_retro_GenerateFunctionInstance")
         redirect_temp_creators(objects, splits, symbols)
-        identity = identity_object(objects, splits, symbols, settings["banner"], work)
+        identity = identity_object(objects, splits, symbols, profile["banner"], work)
 
         compiled = []
         for relative in settings["sources"]:
             source = ROOT / relative
             obj = work / f"{source.stem}.obj"
             defines = ["-DWII_RETRO_RELINK"] if source.name == "template_vtables.c" else []
-            subprocess.run([clang, *CLANG_FLAGS, *defines, str(source), "-o", str(obj)], check=True)
+            subprocess.run([clang, *CLANG_FLAGS, *flags, *defines, str(source), "-o", str(obj)], check=True)
             compiled.append(obj)
 
         # Keep command length independent of the number of CodeView units.
@@ -619,18 +650,18 @@ def build(stock, output, tools, clang, linker):
 
 
 def main():
-    config = read_config(VERSION)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stock", type=Path, default=ROOT / read_config(config["derived_from"])["original"])
-    parser.add_argument("--out-dir", type=Path, default=(ROOT / config["executable"]).parent)
+    parser.add_argument("--version", choices=VERSIONS, required=True)
+    parser.add_argument("--stock", type=Path)
+    parser.add_argument("--out-dir", type=Path)
     parser.add_argument("--tools", default=os.environ.get("MWCC_TOOLS", "mwcc-tools"))
     parser.add_argument("--clang", default=os.environ.get("CLANG", "clang"))
     parser.add_argument("--linker", default=os.environ.get("LLD_LINK", "lld-link"))
     args = parser.parse_args()
     try:
-        build(args.stock, args.out_dir, args.tools, args.clang, args.linker)
+        build(args.version, args.stock, args.out_dir, args.tools, args.clang, args.linker)
     except (ValueError, OSError, project.Error, subprocess.CalledProcessError) as error:
-        parser.exit(1, f"{VERSION}: {error}\n")
+        parser.exit(1, f"{args.version}: {error}\n")
 
 
 if __name__ == "__main__":
