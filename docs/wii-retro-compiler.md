@@ -1,30 +1,71 @@
-# Wii_Retro
+# Wii development profiles
 
-Wii_Retro reproduces code generation observed in the Wii releases of the Prime games. The native build
-relinks Wii 1.0RC1 with compatibility patches inferred from the shipped games. GC 3.0a5.2 provides
-an earlier reference for the decompilation.
+These native builds relink stock Wii 1.0RC1 with compiler behavior inferred from shipped games.
+The years label target generations. The original compiler revisions remain unknown.
 
-## Build Wii_Retro
+| Target | Use | Implicit GQR0 on Gekko paired loads and stores |
+| --- | --- | --- |
+| `Wii_Dev_2007` | Standalone Corruption | Retain the system-register side effect |
+| `Wii_Dev_2008` | Echoes Wii and Corruption Trilogy | Keep RC1's exception for GQR0 |
 
-Build `mwcc-tools` from this checkout and put it on your PATH along with uv, Clang, LLD
-(`lld-link`), and Ninja. [mwcc-tools build instructions](../BUILDING.md)
+Both profiles use the same scheduler. The formatter determines which register dependencies it sees.
+See the [scheduling evidence](wii-retro-compiler-research.md#corruption-lua-lzo-and-compiler-scheduling).
 
-Place Wii 1.0RC1's `mwcceppc.exe` and `lmgr8c.dll` in `build/compilers/Wii/1.0RC1/` and run
-these commands from the repository root.
+## Build
+
+Build `mwcc-tools` from this checkout and put it on PATH with uv, Clang, LLD (`lld-link`) and
+Ninja. Place the stock compiler and runtime as described in [BUILDING.md](../BUILDING.md#wii-development-profiles).
+Configure one target at a time. Each configure command rewrites `build.ninja`.
 
 ```sh
-mwcc-tools configure --version Wii_Retro
-ninja Wii_Retro
-build/Wii_Retro/mwcceppc.exe -version
+mwcc-tools configure --version Wii_Dev_2007
+ninja Wii_Dev_2007
+mwcc-tools configure --version Wii_Dev_2008
+ninja Wii_Dev_2008
 ```
 
-The executable reports `Wii_Retro` in its banner. Keep `lmgr8c.dll` beside it when copying it into a
-project's compiler directory. To build directly into another directory, pass `--out-dir PATH` to
-`uv run --no-sync python -I gc2/tools/wii_retro_link.py`.
+Each `build/<version>/` contains `mwcceppc.exe` and its required `lmgr8c.dll`.
+To migrate from `Wii_Retro`, use `Wii_Dev_2008` in configure commands, Ninja targets
+and compiler paths. Its new banner changes the executable hash. Existing game deltas
+remain pinned to the binaries they were generated from. For a custom output directory,
+run the [direct linker](wii-retro-echoes.md#install-the-compiler) with an explicit `--version`.
 
-Echoes Wii and retail Corruption use the same Wii_Retro build. The original scheduling
-behavior for retail Corruption’s Lua code is under investigation.
-[Corruption compiler research](wii-retro-compiler-research.md#corruption-lua-lzo-and-compiler-scheduling)
+## Patch configuration
+
+Edit the `patches` object in [2007](../config/Wii_Dev_2007/config.json) or
+[2008](../config/Wii_Dev_2008/config.json) and rebuild the corresponding target.
+The [shared manifest](../config/Wii_Dev/patches.json) lists the C sources and headers.
+Every switch requires a boolean. The linker rejects missing or unknown switches.
+
+| Switch | 2007 | 2008 | Effect when enabled |
+| --- | --- | --- | --- |
+| `struct_copy_alignment` | true | true | Use declared alignment for non-local copy operands |
+| `destroy_loop_pretest` | true | true | Fold redundant destroy-loop entry guards |
+| `aggregate_copy_scheduling` | true | true | Preserve memory ordering within aggregate copies |
+| `keep_gqr0_side_effects` | true | false | Retain the implicit GQR0 dependency |
+
+Other recovered routines and coupled patches remain shared. Disabling all four switches
+does not produce stock RC1. Keep experiments in a separate output directory when comparing
+variants and record the profile, source revision and host toolchain with each generated delta.
+
+## Versioned game deltas
+
+Consumers can pin a BSDIFF40 delta against the stock RC1 executable. Version the delta
+independently of the profile and bump the suffix when replacing a published artifact.
+For example, after building both targets, run this from the checkout with Python and
+`bsdiff4==1.4.4`. The native build itself does not require this package.
+
+```python
+from pathlib import Path
+import bsdiff4
+
+stock = Path("build/compilers/Wii/1.0RC1/mwcceppc.exe").read_bytes()
+for year in (2007, 2008):
+    compiler = Path(f"build/Wii_Dev_{year}/mwcceppc.exe").read_bytes()
+    delta = bsdiff4.diff(stock, compiler)
+    assert bsdiff4.patch(stock, delta) == compiler
+    Path(f"build/wii-dev-{year}-v1.bsdiff").write_bytes(delta)
+```
 
 ## Current patches
 

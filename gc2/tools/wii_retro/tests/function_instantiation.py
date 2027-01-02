@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Wii_Retro's function-template generator with native Wii 1.0RC1.
+"""Compare Wii_Dev_2008's function-template generator with native Wii 1.0RC1.
 
 Requires Windows, stock RC1 (including lmgr8c.dll), mwcc-tools, Clang and LLD.
 All generated compilers, objects and traces go below --out-dir.

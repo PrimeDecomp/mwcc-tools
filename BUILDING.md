@@ -66,19 +66,20 @@ Use `--version GC_1_3_2` for 1.3.2 (and `build/LD_1_3_2/wasm/mwldeppc.wasm`), `-
 `--version GC_1_2_5n` for 1.2.5n (`build/GC_1_2_5n/wasm/mwcc.wasm`, no oracle and no linker). [wasm.md](docs/wasm.md)
 has the details.
 
-Wii_Retro
----------
+Wii development profiles
+------------------------
 
-The native Wii compiler builds from stock Wii 1.0RC1 and the Retro patch sources. It needs
-`build/compilers/Wii/1.0RC1/mwcceppc.exe` and `lmgr8c.dll` from RC1, plus uv, Clang, LLD and Ninja.
+Both native profiles use stock Wii 1.0RC1. Place its `mwcceppc.exe` and `lmgr8c.dll` in
+`build/compilers/Wii/1.0RC1/`. Install uv, Clang, LLD and Ninja, then select a profile.
 
 ```sh
-target/release/mwcc-tools configure --version Wii_Retro
-ninja Wii_Retro
+target/release/mwcc-tools configure --version Wii_Dev_2008
+ninja Wii_Dev_2008
 ```
 
-Use `build/Wii_Retro/mwcceppc.exe` with the DLL beside it. See the [Wii_Retro guide](docs/wii-retro-compiler.md)
-for the current patches and the [research notes](docs/wii-retro-compiler-research.md) for validation.
+Use `Wii_Dev_2007` in both commands for standalone Corruption. The compiler and runtime DLL
+go in `build/<version>/`. See the [profile guide](docs/wii-retro-compiler.md) and
+[research notes](docs/wii-retro-compiler-research.md).
 
 The [Wii 1.0RC1 source port](gc2/README.md#wii-10rc1-source-port) builds in `gc2/` and
 supports Gekko C and C++ compilation with file and program IPA. Its Windows driver can

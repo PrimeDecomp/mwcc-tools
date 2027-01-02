@@ -12,7 +12,8 @@ fn usage(command: &str) -> &'static str {
     with ORACLE_PROBES and the Rust hooks), mwcceppc.wasm (the stock compiler), oracle.wasm and persist.wasm (mwdec's)
     --version Wii_1_0RC1 builds the source compiler's mwcceppc.wasm and persist.wasm
                         (--oracle adds the instrumented WebAssembly modules)
-    --version Wii_Retro   relinks Wii 1.0RC1 with the Retro patches into build/Wii_Retro/mwcceppc.exe
+    --version Wii_Dev_2007 or Wii_Dev_2008 relinks Wii 1.0RC1 with the selected native patch profile
+                        into build/V/mwcceppc.exe
     --oracle   also the native oracle, build/V/oracle/mwcceppc.exe (the original's code with the hooks linked in)"
         }
         "probe-build" => {

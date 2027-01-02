@@ -13,6 +13,7 @@ sys.path.insert(0, str(HERE))
 from native_fixture import (  # noqa: E402
     RC1_STOCK, byte_array, fixture_directory, fixture_options, run_fixture, stock_image,
 )
+from wii_retro_link import VERSIONS, patch_flags, read_config  # noqa: E402
 
 SEGMENTS = (
     (0x5A6C10, 0x8D),    # is_sci8_form, used by the immediate validator
@@ -100,10 +101,13 @@ def main():
     try:
         work = fixture_directory(args.out_dir)
         (work / "pcode_format_native.h").write_text(contents(stock_image(args.stock, RC1_STOCK["sha1"])), encoding="ascii")
-        run_fixture(args, work, "pcode_format", HERE / "pcode_format_fixture.c", HERE.parent / "pcode_format.c")
+        sources = HERE / "pcode_format_fixture.c", HERE.parent / "pcode_format.c"
+        for version in VERSIONS:
+            flags = patch_flags(read_config(version)["patches"])
+            run_fixture(args, work, f"pcode_format_{version}", *sources, defines=flags)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"PCode format: {error}\n")
-    print(f"Matched stock RC1 for {(len(REAL) + len(SYNTHETIC)) * 3 * 6} operand formatting cases")
+    print(f"Verified {(len(REAL) + len(SYNTHETIC)) * 3 * 6} operand formatting cases per profile")
 
 
 if __name__ == "__main__":

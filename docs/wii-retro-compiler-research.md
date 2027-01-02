@@ -1,7 +1,9 @@
-# Wii_Retro compiler research
+# Wii development compiler research
 
 These notes record the evidence behind the [current build and patches](wii-retro-compiler.md).
 Addresses and scores refer to the stock version or experiment named in each section.
+Historical references to `Wii_Retro` describe the predecessor of `Wii_Dev_2008`.
+Its recorded hashes predate the profile-specific banners.
 
 - [Current validation](#native-relink-and-validation) and [remaining work](#remaining-work).
 - [RC1 toolchain evidence](#what-mwcc-tools-adds) and [CodeWarrior host trials](#rc1-host-compiler-trials-2026-11-18).
@@ -110,6 +112,13 @@ replaces `vformatpcode` and `pcsetsideeffects` with C, and the formatter fixture
 stock RC1 in 1,116 cases. The scheduler's block pass, dependency construction, instruction
 selection, and 7400 timing initialization relink from C. The 750/Gekko serialization callback
 reads the same timing-table field in RC1 and `0x4201_127`.
+
+The Wii_Dev_2007 target restores the formatter choice from `e915e71`
+for standalone Corruption only. The two profiles use the same scheduler. In the standalone
+fixture, 48 cases (eight paired memory forms across six variants) require the ordinary
+system-register side effect. The remaining 1,068 cases still agree with stock RC1.
+This isolates one way to obtain the observed instruction order. It leaves open whether
+the original compiler used this mechanism.
 
 The recovered scheduler produced byte-identical Echoes objects in all 1,639 configured
 compilations and all 1,639 file-IPA control compilations. Linking the configured objects

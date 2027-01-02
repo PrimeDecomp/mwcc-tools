@@ -1,4 +1,4 @@
-# Wii_Retro native differential checks
+# Wii development profile differential checks
 
 Run these commands from the repository root on Windows. They keep generated files under
 `build/wii-retro-tests/` by default. Test compilers need their runtime DLLs beside them.
@@ -68,14 +68,26 @@ scans and reservation state. It uses the same LLVM tools as the local-register f
 uv run --no-sync python -I gc2/tools/wii_retro/tests/register_info.py
 ```
 
+## Profile settings
+
+Check both manifests and the patch switches without any compiler binaries.
+
+```sh
+uv run --no-sync python -I gc2/tools/wii_retro/tests/profiles.py
+```
+
 ## PCode operand formatting
 
 The fixture compares the C formatter and stock RC1 across general registers, paired-single
 operands, immediates, symbols, and memory operands. It checks the allocated instruction bytes,
-alias calls, processor state, and diagnostics.
+alias calls, processor state, and diagnostics. It runs both profiles, allowing only the
+expected Gekko GQR0 flag changes for standalone MP3. After building both native targets,
+run the paired schedule test to check the order around a floating-point save and restore.
+Use `--dev-2008` and `--dev-2007` to supply alternative compiler paths.
 
 ```sh
 uv run --no-sync python -I gc2/tools/wii_retro/tests/pcode_format.py
+uv run --no-sync python -I gc2/tools/wii_retro/tests/paired_schedule.py
 ```
 
 ## File-scope constants
@@ -83,7 +95,7 @@ uv run --no-sync python -I gc2/tools/wii_retro/tests/pcode_format.py
 This compiles named constants with and without file IPA and checks which ones the object keeps.
 
 ```sh
-uv run --no-sync python -I gc2/tools/wii_retro/tests/file_constants.py --compiler build/Wii_Retro/mwcceppc.exe
+uv run --no-sync python -I gc2/tools/wii_retro/tests/file_constants.py --compiler build/Wii_Dev_2008/mwcceppc.exe
 ```
 
 ## Copy constructor order
@@ -92,7 +104,7 @@ This compiles a class with an implicit copy constructor under file IPA and check
 is emitted at its first reference, as in stock RC1.
 
 ```sh
-uv run --no-sync python -I gc2/tools/wii_retro/tests/copy_constructor_order.py --compiler build/Wii_Retro/mwcceppc.exe
+uv run --no-sync python -I gc2/tools/wii_retro/tests/copy_constructor_order.py --compiler build/Wii_Dev_2008/mwcceppc.exe
 ```
 
 ## Precompiled headers
@@ -101,7 +113,7 @@ This builds the guarded template initialization fixture with both PCH producers 
 readers and compares the four complete PowerPC objects. Supply two Wii compiler executables.
 
 ```sh
-uv run --no-sync python -I gc2/tools/wii_retro/tests/pch.py --baseline BASE/mwcceppc.exe --candidate build/Wii_Retro/mwcceppc.exe
+uv run --no-sync python -I gc2/tools/wii_retro/tests/pch.py --baseline BASE/mwcceppc.exe --candidate build/Wii_Dev_2008/mwcceppc.exe
 ```
 
 ## Echoes object comparison
@@ -114,7 +126,7 @@ C++ entries that did not already specify an IPA mode. The JSON report records th
 hashes and lists changed objects. Use `--expect-identical` to gate a source-only recovery.
 
 ```sh
-uv run --no-sync python -I gc2/tools/wii_retro/tests/echoes_objects.py --echoes ECHOES --region R3ME01 --baseline BASE/mwcceppc.exe --candidate build/Wii_Retro/mwcceppc.exe --expect-identical
+uv run --no-sync python -I gc2/tools/wii_retro/tests/echoes_objects.py --echoes ECHOES --region R3ME01 --baseline BASE/mwcceppc.exe --candidate build/Wii_Dev_2008/mwcceppc.exe --expect-identical
 ```
 
 Repeat for each configured region. Use `--graph` to select a saved Ninja graph and
